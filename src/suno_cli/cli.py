@@ -6,7 +6,7 @@ import os
 import sys
 import json
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import click
 import requests
@@ -14,10 +14,21 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from .api import SunoClient, SunoAPIError
+from .api import extract_audio_urls, is_stream_url
 from .tags import set_id3_tags, extract_tags_from_metadata, TaggingError
 from .config import Config, ConfigError
 
 console = Console()
+
+
+def warn_if_stream(audio_urls: List[str]) -> None:
+    """Warn if only the live stream is available instead of the final file"""
+    if any(is_stream_url(url) for url in audio_urls):
+        console.print(
+            "[yellow]Warning: final audio files are not ready yet, downloading the live "
+            "stream instead. Stream files lack proper headers and may not play everywhere. "
+            "Run 'suno download <task-id>' again later for the final files.[/yellow]"
+        )
 
 
 def find_next_variant(output_path: Path, base_filename: str) -> int:
@@ -390,6 +401,7 @@ def generate(
                 poll_interval=poll_interval,
                 max_wait=max_wait
             )
+            warn_if_stream(audio_urls)
 
             console.print(f"[green]✓[/green] Generation complete! Found {len(audio_urls)} variant(s)")
 
@@ -575,18 +587,8 @@ def download(ctx, task_id: str, output: str, filename_format: Optional[str], api
                 console.print("[red]Error: No audio data found for this task[/red]")
                 sys.exit(1)
 
-            # Extract audio URLs, trying multiple field names
-            audio_urls = []
-            for item in suno_data:
-                # Try in order of preference: audioUrl > sourceAudioUrl > streamAudioUrl > sourceStreamAudioUrl
-                url = (item.get('audioUrl') or
-                       item.get('sourceAudioUrl') or
-                       item.get('audio_url') or
-                       item.get('streamAudioUrl') or
-                       item.get('sourceStreamAudioUrl') or
-                       '')
-                if url:
-                    audio_urls.append(url)
+            audio_urls, _ = extract_audio_urls(suno_data)
+            warn_if_stream(audio_urls)
 
             console.print(f"[green]✓[/green] Found {len(audio_urls)} audio file(s)")
 
@@ -667,6 +669,7 @@ def process_song_download(
             poll_interval=poll_interval,
             max_wait=max_wait
         )
+        warn_if_stream(audio_urls)
 
         if progress_obj and progress_task:
             progress_obj.update(progress_task, description=f"Completed '{title}', downloading...")
