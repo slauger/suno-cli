@@ -12,6 +12,49 @@ class SunoAPIError(Exception):
     pass
 
 
+# Task states reported by the API
+COMPLETED_STATES = ('SUCCESS',)
+PARTIAL_STATES = ('TEXT_SUCCESS', 'FIRST_SUCCESS')
+
+FINAL_URL_FIELDS = ('audioUrl', 'sourceAudioUrl', 'audio_url', 'source_audio_url')
+STREAM_URL_FIELDS = (
+    'streamAudioUrl',
+    'sourceStreamAudioUrl',
+    'stream_audio_url',
+    'source_stream_audio_url',
+)
+
+
+def extract_audio_urls(suno_data: List[Dict]) -> Tuple[List[str], bool]:
+    """
+    Pick one audio URL per variant, preferring the final file over the stream
+
+    Args:
+        suno_data: List of variants from the API response
+
+    Returns:
+        Tuple of (audio_urls, is_final). is_final is True only if every
+        variant already has its final file.
+    """
+    audio_urls = []
+    is_final = bool(suno_data)
+
+    for item in suno_data:
+        url = next((item[f] for f in FINAL_URL_FIELDS if item.get(f)), '')
+        if not url:
+            is_final = False
+            url = next((item[f] for f in STREAM_URL_FIELDS if item.get(f)), '')
+        if url:
+            audio_urls.append(url)
+
+    return audio_urls, is_final and bool(audio_urls)
+
+
+def is_stream_url(url: str) -> bool:
+    """Return True if the URL points to the live stream instead of the final file"""
+    return '/stream/' in url or 'audiostream.' in url
+
+
 class SunoClient:
     """Client for interacting with Suno AI via sunoapi.org"""
 
@@ -175,53 +218,51 @@ class SunoClient:
             max_wait: Maximum seconds to wait
 
         Returns:
-            Tuple of (audio_urls, metadata)
+            Tuple of (audio_urls, metadata). If the final files are still
+            missing after max_wait, the stream URLs are returned instead
+            (check with is_stream_url).
 
         Raises:
             SunoAPIError: If generation fails or times out
         """
         start_time = time.time()
+        stream_fallback = None
 
         while True:
             elapsed = time.time() - start_time
-            if elapsed > max_wait:
-                raise SunoAPIError(f"Timeout after {max_wait}s waiting for task {task_id}")
 
             status = self.get_status(task_id)
             data = status.get('data', {})
             state = data.get('status', 'PENDING')
 
-            # Accept both SUCCESS and TEXT_SUCCESS as valid completion states
-            if state in ('SUCCESS', 'TEXT_SUCCESS'):
-                # Extract audio URLs from nested structure
-                response_data = data.get('response', {})
-                suno_data = response_data.get('sunoData', [])
+            response_data = data.get('response') or {}
+            suno_data = response_data.get('sunoData') or []
 
-                if not suno_data:
-                    raise SunoAPIError(f"No sunoData in successful response: {status}")
+            if state == 'SUCCESS' and not suno_data:
+                raise SunoAPIError(f"No sunoData in successful response: {status}")
 
-                # Extract URLs from all generated variants
-                # Try multiple URL fields as API response format may vary
-                audio_urls = []
-                for item in suno_data:
-                    # Try in order of preference: audioUrl > sourceAudioUrl > streamAudioUrl > sourceStreamAudioUrl
-                    url = (item.get('audioUrl') or
-                           item.get('sourceAudioUrl') or
-                           item.get('audio_url') or
-                           item.get('streamAudioUrl') or
-                           item.get('sourceStreamAudioUrl') or
-                           '')
-                    if url:
-                        audio_urls.append(url)
+            # TEXT_SUCCESS and FIRST_SUCCESS only mean that the live stream has
+            # started. The stream is a headerless MP3 that many players reject,
+            # so keep polling until every variant has its final file.
+            if state in COMPLETED_STATES + PARTIAL_STATES:
+                audio_urls, is_final = extract_audio_urls(suno_data)
+                if is_final:
+                    return audio_urls, data
+                if audio_urls:
+                    stream_fallback = (audio_urls, data)
+                elif state in COMPLETED_STATES:
+                    raise SunoAPIError(
+                        f"No valid audio URLs found in response. sunoData: {suno_data}"
+                    )
 
-                if not audio_urls:
-                    raise SunoAPIError(f"No valid audio URLs found in response. sunoData: {suno_data}")
-
-                return audio_urls, data
-
-            elif state == 'FAILED':
+            if state == 'FAILED':
                 error_msg = data.get('error', 'Unknown error')
                 raise SunoAPIError(f"Generation failed: {error_msg}")
+
+            if elapsed > max_wait:
+                if stream_fallback:
+                    return stream_fallback
+                raise SunoAPIError(f"Timeout after {max_wait}s waiting for task {task_id}")
 
             # Still pending, wait and retry
             time.sleep(poll_interval)
