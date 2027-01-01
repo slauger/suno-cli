@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.11+
 - pip
 - git
 
@@ -14,8 +14,8 @@ git clone https://github.com/slauger/suno-cli.git
 cd suno-cli
 
 # Create virtual environment
-python3 -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
+python3 -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 
 # Install package
 pip install -e .
@@ -71,8 +71,8 @@ sudo apt install python3 python3-pip python3-venv
 # Install Python from python.org (check "Add to PATH")
 
 # Then in PowerShell:
-python -m venv venv
-venv\Scripts\activate
+python -m venv .venv
+.venv\Scripts\activate
 pip install -e .
 ```
 
@@ -81,7 +81,7 @@ pip install -e .
 **Command not found:**
 ```bash
 # Make sure venv is activated
-source venv/bin/activate
+source .venv/bin/activate
 
 # Reinstall
 pip uninstall suno-cli

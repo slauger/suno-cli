@@ -5,9 +5,11 @@ Configuration file management for suno-cli
 import os
 import re
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any
 
 import yaml
+
+from .api import DEFAULT_MODEL, MODELS
 
 
 class ConfigError(Exception):
@@ -22,7 +24,7 @@ class Config:
 
     # Default values
     DEFAULTS = {
-        "default_model": "V4_5ALL",
+        "default_model": DEFAULT_MODEL,
         "default_gender": "male",
         "default_output_dir": None,
         "default_artist": "Suno AI",
@@ -34,7 +36,7 @@ class Config:
         "filename_format": "{track} - {artist} - {title} ({variant}).mp3",
     }
 
-    def __init__(self, config_path: Optional[str] = None):
+    def __init__(self, config_path: str | None = None):
         """
         Initialize config manager
 
@@ -50,16 +52,16 @@ class Config:
     def _load_config(self) -> None:
         """Load configuration from YAML file"""
         try:
-            with open(self.config_path, 'r', encoding='utf-8') as f:
+            with open(self.config_path, encoding='utf-8') as f:
                 raw_config = yaml.safe_load(f) or {}
 
             # Substitute environment variables
             self.config_data = self._substitute_env_vars(raw_config)
 
         except yaml.YAMLError as e:
-            raise ConfigError(f"Invalid YAML in config file: {e}")
+            raise ConfigError(f"Invalid YAML in config file: {e}") from e
         except Exception as e:
-            raise ConfigError(f"Failed to load config: {e}")
+            raise ConfigError(f"Failed to load config: {e}") from e
 
     def _substitute_env_vars(self, data: Any) -> Any:
         """
@@ -101,7 +103,7 @@ class Config:
         else:
             return default
 
-    def get_all(self) -> Dict[str, Any]:
+    def get_all(self) -> dict[str, Any]:
         """
         Get all config values merged with defaults
 
@@ -113,7 +115,7 @@ class Config:
         return merged
 
     @classmethod
-    def create_default_config(cls, path: Optional[Path] = None) -> None:
+    def create_default_config(cls, path: Path | None = None) -> None:
         """
         Create a default config file
 
@@ -126,12 +128,12 @@ class Config:
         config_path.parent.mkdir(parents=True, exist_ok=True)
 
         # Default config template
-        default_config = """# suno-cli configuration file
+        default_config = f"""# suno-cli configuration file
 # Place this at ~/.suno-cli/config.yaml
 
 # Default AI model to use
-# Options: V5, V4_5PLUS, V4_5ALL, V4_5, V4
-default_model: V4_5ALL
+# Options: {', '.join(MODELS)}
+default_model: {DEFAULT_MODEL}
 
 # Default vocal gender
 # Options: male, female
@@ -149,7 +151,7 @@ default_artist: Suno AI
 
 # API key (use environment variable substitution)
 # You can also set SUNO_API_KEY environment variable directly
-api_key: ${SUNO_API_KEY}
+api_key: ${{SUNO_API_KEY}}
 
 # Optional callback URL for async notifications
 # callback_url: https://example.com/callback
@@ -159,9 +161,9 @@ poll_interval: 10  # seconds between status checks
 max_wait: 600      # maximum wait time in seconds
 
 # Filename format for generated songs
-# Placeholders: {track}, {artist}, {title}, {variant}
+# Placeholders: {{track}}, {{artist}}, {{title}}, {{variant}}
 # Example: "01 - Suno AI - My Song (1).mp3"
-filename_format: "{track} - {artist} - {title} ({variant}).mp3"
+filename_format: "{{track}} - {{artist}} - {{title}} ({{variant}}).mp3"
 """
 
         with open(config_path, 'w', encoding='utf-8') as f:

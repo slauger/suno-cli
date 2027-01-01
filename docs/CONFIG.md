@@ -16,8 +16,8 @@ Creates `~/.suno-cli/config.yaml` with default settings.
 ## Config Format
 
 ```yaml
-# AI Model (V5, V4_5PLUS, V4_5ALL, V4_5, V4)
-default_model: V4_5ALL
+# AI Model (V6, V6_WILD, V6_MINI, V6_1, V6_1_WILD)
+default_model: V6
 
 # Vocal gender (male, female)
 default_gender: male
@@ -36,7 +36,14 @@ callback_url: https://example.com/callback  # Optional
 # Polling
 poll_interval: 10  # Seconds between status checks
 max_wait: 600      # Maximum wait time in seconds
+
+# Filename of the generated songs
+# Placeholders: {track}, {artist}, {title}, {variant}
+filename_format: "{track} - {artist} - {title} ({variant}).mp3"
 ```
+
+Config files created before version 0.2.0 still contain `default_model: V4_5ALL`.
+That model is deprecated by the API, change it to `V6`.
 
 ## Environment Variables
 
@@ -53,12 +60,12 @@ Settings are applied in this order (highest first):
 
 1. **Command-line arguments**
    ```bash
-   suno generate --prompt lyrics.txt --model V5 --output ./custom
+   suno generate --prompt lyrics.txt --model V6_1 --output ./custom
    ```
 
 2. **Config file**
    ```yaml
-   default_model: V4_5ALL
+   default_model: V6
    default_output_dir: ~/Music
    ```
 
@@ -110,7 +117,7 @@ default_output_dir: ~/Music/suno
 ### Album Production
 
 ```yaml
-default_model: V4_5ALL
+default_model: V6
 default_gender: male
 default_output_dir: ~/Music/albums
 default_artist: My Band
@@ -123,7 +130,7 @@ max_wait: 600
 ### Quick Experiments
 
 ```yaml
-default_model: V5
+default_model: V6_MINI
 default_output_dir: ~/Music/experiments
 api_key: ${SUNO_API_KEY}
 poll_interval: 5

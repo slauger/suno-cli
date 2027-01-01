@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "suno-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "CLI tool for generating songs with Suno AI via sunoapi.org"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.11"
 license = "MIT"
 authors = [
-    { name = "Simon Lauger", email = "simon@lauger.name" }
+    { name = "Simon Lauger", email = "simon@lauger.de" }
 ]
 keywords = ["suno", "ai", "music", "generation", "cli", "song"]
 classifiers = [
@@ -18,11 +18,11 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Multimedia :: Sound/Audio",
 ]
 
@@ -54,8 +54,15 @@ packages = ["src/suno_cli"]
 
 [tool.black]
 line-length = 100
-target-version = ['py38']
+target-version = ['py311']
 
 [tool.ruff]
 line-length = 100
-target-version = "py38"
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

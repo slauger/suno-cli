@@ -157,8 +157,8 @@ similar to Bon Iver
 
 Be aware of API limits when creating prompts (automatically validated by suno-cli):
 
-- **Style:** Max 1000 chars (V4_5+) or 200 chars (V4)
-- **Lyrics:** Max 5000 chars (V4_5+) or 3000 chars (V4)
-- **Title:** Max 100 chars (V4_5+) or 80 chars (V4/V4_5ALL)
+- **Style:** Max 1000 chars (200 for the deprecated V4)
+- **Lyrics:** Max 5000 chars (3000 for the deprecated V4)
+- **Title:** Max 80 chars
 
 All our example `.txt` files are under 250 characters and work with all models.

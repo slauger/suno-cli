@@ -2,11 +2,12 @@
 ID3 tag management for MP3 files
 """
 
-import requests
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Any
+
+import requests
 from mutagen.easyid3 import EasyID3
-from mutagen.id3 import ID3, APIC, error as ID3Error
+from mutagen.id3 import APIC, ID3, ID3NoHeaderError
 from mutagen.mp3 import MP3
 
 
@@ -17,14 +18,14 @@ class TaggingError(Exception):
 
 def set_id3_tags(
     mp3_file: str,
-    title: Optional[str] = None,
+    title: str | None = None,
     artist: str = "Suno AI",
-    album: Optional[str] = None,
-    genre: Optional[str] = None,
-    year: Optional[str] = None,
-    track_number: Optional[int] = None,
-    cover_url: Optional[str] = None,
-    cover_file: Optional[str] = None,
+    album: str | None = None,
+    genre: str | None = None,
+    year: str | None = None,
+    track_number: int | None = None,
+    cover_url: str | None = None,
+    cover_file: str | None = None,
 ) -> None:
     """
     Set ID3v2 tags for an MP3 file
@@ -47,10 +48,11 @@ def set_id3_tags(
         # Set basic tags
         try:
             audio = EasyID3(mp3_file)
-        except ID3Error.ID3NoHeaderError:
+        except ID3NoHeaderError:
             # File has no ID3 tag yet, create one
-            audio = MP3(mp3_file)
-            audio.add_tags()
+            untagged = MP3(mp3_file)
+            untagged.add_tags()
+            untagged.save()
             audio = EasyID3(mp3_file)
 
         # Set available tags
@@ -125,43 +127,42 @@ def set_id3_tags(
                 print(f"Warning: Could not embed cover art: {e}")
 
     except Exception as e:
-        raise TaggingError(f"Failed to set ID3 tags: {e}")
+        raise TaggingError(f"Failed to set ID3 tags: {e}") from e
 
 
-def extract_tags_from_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
+def extract_tags_from_metadata(metadata: dict[str, Any], index: int = 0) -> dict[str, Any]:
     """
     Extract tag information from Suno API metadata
 
     Args:
-        metadata: Metadata dict from API response
+        metadata: Task data from the API, either the full status response
+            or its 'data' object
+        index: Variant to read the tags from
 
     Returns:
-        Dict with tag information (title, genre, cover_url, etc.)
+        Dict with tag information (title, genre, cover_url, duration)
     """
+    data = metadata.get('data') or metadata
+    response = data.get('response') or {}
+    suno_data = response.get('sunoData') or []
+
+    if not suno_data:
+        return {}
+
+    track_data = suno_data[index] if index < len(suno_data) else suno_data[0]
+
+    # The API has used both camelCase and snake_case for these fields
+    fields = {
+        'title': ('title',),
+        'genre': ('tags',),
+        'cover_url': ('imageUrl', 'image_url', 'sourceImageUrl', 'source_image_url'),
+        'duration': ('duration',),
+    }
+
     tags = {}
-
-    # Extract from response.sunoData[0] if available
-    data = metadata.get('data', {})
-    response = data.get('response', {})
-    suno_data = response.get('sunoData', [])
-
-    if suno_data and len(suno_data) > 0:
-        track_data = suno_data[0]
-
-        # Title
-        if 'title' in track_data:
-            tags['title'] = track_data['title']
-
-        # Genre/Tags
-        if 'tags' in track_data:
-            tags['genre'] = track_data['tags']
-
-        # Cover image URL
-        if 'imageUrl' in track_data:
-            tags['cover_url'] = track_data['imageUrl']
-
-        # Duration (for info)
-        if 'duration' in track_data:
-            tags['duration'] = track_data['duration']
+    for tag, keys in fields.items():
+        value = next((track_data[key] for key in keys if track_data.get(key)), None)
+        if value:
+            tags[tag] = value
 
     return tags

@@ -39,7 +39,7 @@ defaults:
 
   artist: "Style Explorer"
   album: "Same Song Different Styles"
-  model: V4_5ALL
+  model: V6
 
 songs:
   # Variation 1: Pop Rock

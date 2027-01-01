@@ -10,9 +10,13 @@ suno generate --prompt <lyrics> -t "Title" -s "style" -o <output-dir>
 
 **Parameters:**
 - `-p, --prompt`: Lyrics/prompt - file path, URL, or inline text (required)
-- `-t, --title`: Song title (required)
-- `-s, --style`: Music style/genre (file path, URL, or string, required)
-- `-o, --output`: Output directory (required)
+- `-t, --title`: Song title, max 80 characters
+- `-s, --style`: Music style/genre (file path, URL, or string)
+- `-o, --output`: Output directory (required unless `default_output_dir` is configured)
+
+With both `--title` and `--style` the song is generated in **custom mode**: the
+prompt is used as lyrics. Without them the API runs in **simple mode**: the prompt
+(max 3000 characters) describes the song and the API writes lyrics, title and style.
 
 ### Examples
 
@@ -45,7 +49,7 @@ suno generate -p lyrics.txt \
 **With options:**
 ```bash
 suno generate -p lyrics.txt -t "Rock Song" -s "rock, energetic, 140 BPM" -o ./output \
-  --model V5 \
+  --model V6_1 \
   --gender female \
   --artist "My Band" \
   --album "First Album" \
@@ -56,16 +60,36 @@ suno generate -p lyrics.txt -t "Rock Song" -s "rock, energetic, 140 BPM" -o ./ou
 
 ### AI Model
 ```bash
---model V5           # Latest model, superior musical expression
---model V4_5ALL      # Most versatile (default)
---model V4_5PLUS     # Richer sound
+--model V6           # Recommended (default)
+--model V6_1         # Newer V6 revision
+--model V6_WILD      # More experimental results
+--model V6_1_WILD
+--model V6_MINI      # Smaller, faster model
 ```
+
+`V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5` and `V4` are still accepted, but the
+API has deprecated them. suno-cli prints a warning when one of them is used.
 
 ### Vocals
 ```bash
 --gender male        # Male vocals (default)
 --gender female      # Female vocals
 --instrumental       # No vocals
+--persona-id <id>    # Sing with a persona or voice created on sunoapi.org
+```
+
+The vocal gender is a preference, the API does not guarantee it. It only applies
+in custom mode.
+
+### Fine Control (custom mode)
+```bash
+--negative-tags "metal, screaming"   # Styles or traits to avoid
+--style-weight 0.7                   # How closely to follow the style (0-1)
+--weirdness 0.3                      # Creative deviation (0-1)
+--audio-weight 0.5                   # Weight of the audio/persona influence (0-1)
+--variety 2                          # Difference between the variants, 0 (off) to 4 (max)
+--duration 180                       # Target length in seconds (10-360, V5_5 and V6 models)
+--max-mode                           # Higher quality for twice the credits (V6 models)
 ```
 
 ### ID3 Tags
@@ -84,7 +108,8 @@ suno generate -p lyrics.txt -t "Rock Song" -s "rock, energetic, 140 BPM" -o ./ou
 suno status <task-id>
 ```
 
-Shows current generation status and details.
+Shows current generation status and details. Failed tasks show the reason
+reported by the API, for example a rejected prompt.
 
 ## Download Song
 
@@ -92,7 +117,16 @@ Shows current generation status and details.
 suno download <task-id> -o <output-dir>
 ```
 
-Download a previously generated song by its task ID.
+Download a previously generated song by its task ID. The API keeps tasks and
+files for 14 days.
+
+## Check Credits
+
+```bash
+suno credits
+```
+
+Shows the remaining credits of your sunoapi.org account.
 
 ## Style Prompts
 
@@ -116,10 +150,14 @@ Good style prompts include:
 After generation:
 ```
 output/
-├── track_1.mp3        # First variant
-├── track_2.mp3        # Second variant
-└── metadata.json      # API metadata
+├── 01 - Suno AI - Summer Dreams (1).mp3   # First variant
+├── 02 - Suno AI - Summer Dreams (1).mp3   # Second variant
+└── metadata-<task-id>.json                # API metadata
 ```
+
+Existing files are never overwritten: generating the same song again adds
+`(2)`, `(3)` and so on. The name can be changed with `--filename-format` or
+`filename_format` in the config file.
 
 Each MP3 includes:
 - ID3 tags (title, artist, album, genre, year, track number)
