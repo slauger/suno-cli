@@ -16,7 +16,7 @@ use_subdirectories: true
 #                   generate_cover, instrumental, duration
 defaults:
   style: "pop rock, energetic, 125 BPM"  # Default style for all songs
-  model: V4_5ALL
+  model: V6
   gender: male
   artist: "My Awesome Band"
   album: "Greatest Hits Vol. 1"
@@ -36,14 +36,14 @@ songs:
       Default values everywhere
       Makes it easy to declare
     track: 1
-    # Will use: default style, male vocals, V4_5ALL model, default cover, "My Awesome Band" artist
+    # Will use: default style, male vocals, V6 model, default cover, "My Awesome Band" artist
 
   # Song 2: Override gender, model, and style
   - title: "Second Track"
     prompt: |
       Verse 1:
       This one is different
-      Female vocals and V5
+      Female vocals and V6_1
 
       Chorus:
       Override when needed
@@ -51,7 +51,7 @@ songs:
     style: "synth pop, dreamy, 110 BPM"  # Override default style
     track: 2
     gender: female  # Override default
-    model: V5  # Override default
+    model: V6_1  # Override default
     # Still uses: default cover, "My Awesome Band" artist, etc.
 
   # Song 3: Custom cover, uses default style
@@ -66,7 +66,7 @@ songs:
       Stand out from the rest
     track: 3
     cover: ./examples/special-cover.jpg  # Override default cover
-    # Uses: default style, male vocals (default), V4_5ALL (default), "My Awesome Band" (default)
+    # Uses: default style, male vocals (default), V6 (default), "My Awesome Band" (default)
 
   # Song 4: Instrumental override with custom style
   - title: "Instrumental Break"
@@ -77,7 +77,7 @@ songs:
     style: "ambient, atmospheric, 80 BPM"  # Override default style
     track: 4
     instrumental: true  # Override default (no vocals)
-    # Uses: V4_5ALL (default), default cover, "My Awesome Band" (default)
+    # Uses: V6 (default), default cover, "My Awesome Band" (default)
 
   # Song 5: Different artist, custom style
   - title: "Featured Collaboration"
@@ -92,7 +92,7 @@ songs:
     style: "R&B, smooth, 95 BPM"  # Override default style
     track: 5
     artist: "My Awesome Band feat. Special Guest"  # Override default artist
-    # Uses: male vocals (default), V4_5ALL (default), default cover
+    # Uses: male vocals (default), V6 (default), default cover
 
 # Result:
 # All songs get the same cover (unless overridden)

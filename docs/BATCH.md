@@ -44,9 +44,19 @@ Each song must have:
 
   # Optional fields
   output: ./custom-dir     # Custom output directory
-  model: V5                # AI model
+  model: V6_1              # AI model
   gender: female           # Vocal gender
   instrumental: true       # Instrumental only
+  duration: 180            # Target length in seconds (10-360)
+
+  # Fine control
+  negative_tags: "metal"   # Styles or traits to avoid
+  style_weight: 0.7        # How closely to follow the style (0-1)
+  weirdness: 0.3           # Creative deviation (0-1)
+  audio_weight: 0.5        # Weight of the audio/persona influence (0-1)
+  variety: 2               # Difference between the variants (0-4)
+  persona_id: "abc123"     # Persona or voice ID
+  max_mode: true           # Higher quality for twice the credits
 
   # ID3 Tags
   artist: "My Band"
@@ -55,6 +65,34 @@ Each song must have:
   cover: cover.jpg         # Custom cover
   generate_cover: true     # Generate AI cover
 ```
+
+## Defaults and Global Settings
+
+Fields that are the same for every song can be set once:
+
+```yaml
+output_base: ./my-album        # Output directory, overridden by -o
+use_subdirectories: false      # true: one song_NN directory per song
+
+defaults:                      # Any optional field, can be overridden per song
+  style: "pop rock, energetic"
+  model: V6
+  artist: "My Band"
+  album: "My Album"
+  cover: cover.jpg
+
+songs:
+  - title: "Song 1"
+    prompt: lyrics1.txt
+  - title: "Song 2"
+    prompt: lyrics2.txt
+    style: "ballad, emotional"
+```
+
+Priority: song field > `defaults` > config file > built-in default.
+
+All songs are validated before the first one is started, so a missing field
+never costs credits.
 
 ## Modes
 
@@ -70,6 +108,13 @@ suno batch songs.yaml -o ./album
 Starts all generations at once:
 ```bash
 suno batch songs.yaml -o ./album --parallel
+```
+
+### Interactive
+
+Ask after each song whether to continue:
+```bash
+suno batch songs.yaml -o ./album --interactive
 ```
 
 ### Delayed Sequential
@@ -175,29 +220,21 @@ suno batch songs.yaml -o ./songs
 
 ## Output Structure
 
+By default all songs are saved into one directory:
+
 ```
 output/
-├── song_01/
-│   ├── track_1.mp3
-│   ├── track_2.mp3
-│   └── metadata.json
-├── song_02/
-│   ├── track_1.mp3
-│   ├── track_2.mp3
-│   └── metadata.json
-└── song_03/
-    ├── track_1.mp3
-    ├── track_2.mp3
-    └── metadata.json
+├── 01 - My Band - Opening Track (1).mp3
+├── 01 - My Band - Opening Track (2).mp3
+├── 02 - My Band - Second Song (1).mp3
+├── 02 - My Band - Second Song (2).mp3
+├── metadata-<task-id>.json
+└── metadata-<task-id>.json
 ```
 
-Or with custom output directories:
-```
-output/
-├── track1/
-├── track2/
-└── track3/
-```
+With `use_subdirectories: true` each song gets its own `song_01/`, `song_02/`, ...
+directory, and the `output` field of a song sets a custom directory. Existing
+files are never overwritten, new variants get the next free number.
 
 ## Examples
 

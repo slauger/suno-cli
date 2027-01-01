@@ -3,6 +3,7 @@
 > CLI tool for generating music with Suno AI
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![CI](https://github.com/slauger/suno-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/slauger/suno-cli/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/slauger/suno-cli.svg)](LICENSE)
 
 ## Features
@@ -11,7 +12,9 @@
 - 🎼 Batch generation (perfect for albums)
 - 🏷️ Automatic ID3 tags with cover art
 - 📝 Config file for defaults
-- ⚡ Multiple AI models (V5, V4.5-All, etc.)
+- ⚡ Current Suno models (V6, V6.1 and their variants)
+- 🎛️ Fine control: negative tags, style weight, weirdness, variety, personas
+- 💳 Check your remaining API credits
 
 ## Quick Start
 
@@ -19,7 +22,8 @@
 # Install
 git clone https://github.com/slauger/suno-cli.git
 cd suno-cli
-python3 -m pip install -e .
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
 
 # Setup
 suno init-config
@@ -39,8 +43,12 @@ suno generate -p <lyrics> -t "Title" -s "style" -o <output>  # Single song
 suno batch <yaml-file> -o <output>                            # Multiple songs
 suno status <task-id>                                         # Check status
 suno download <task-id> -o <output>                           # Download song
+suno credits                                                  # Remaining API credits
 suno init-config                                              # Create config
 ```
+
+The API keeps generated files for 14 days. After that, `suno download` can no
+longer fetch a task.
 
 ## Documentation
 
@@ -71,6 +79,16 @@ songs:
 ```bash
 suno batch songs.yaml -o ./my-album --parallel
 ```
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+ruff check .
+pytest
+```
+
+The tests run without network access and do not need an API key.
 
 ## License
 

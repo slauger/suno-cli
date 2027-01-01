@@ -4,7 +4,7 @@
 # Album-wide defaults (can be overridden per song)
 # Priority: song field > defaults > config file > hardcoded defaults
 defaults:
-  model: V4_5ALL
+  model: V6
   gender: male
   artist: "Album Artist"
   album: "My Album"

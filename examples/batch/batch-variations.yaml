@@ -6,35 +6,35 @@ songs:
   - title: "Summer Dreams - Pop Version"
     prompt: examples/lyrics.txt
     style: "pop, upbeat, catchy, radio-friendly, 120 BPM"
-    model: V4_5ALL
+    model: V6
     gender: male
 
   - title: "Summer Dreams - Rock Version"
     prompt: examples/lyrics.txt
     style: "rock, energetic, guitar-driven, powerful, 140 BPM"
-    model: V4_5ALL
+    model: V6
     gender: male
 
   - title: "Summer Dreams - Acoustic Version"
     prompt: examples/lyrics.txt
     style: "acoustic, intimate, folk, guitar and vocals, 95 BPM"
-    model: V4_5ALL
+    model: V6
     gender: female
 
   - title: "Summer Dreams - Electronic Version"
     prompt: examples/lyrics.txt
     style: "electronic, synth-heavy, dance, EDM, 128 BPM"
-    model: V5
+    model: V6_1
     gender: male
 
   - title: "Summer Dreams - Jazz Version"
     prompt: examples/lyrics.txt
     style: "jazz, smooth, piano and saxophone, sophisticated, 110 BPM"
-    model: V4_5ALL
+    model: V6
     gender: female
 
   - title: "Summer Dreams - Instrumental"
     prompt: examples/lyrics.txt
     style: "ambient, atmospheric, cinematic, orchestral"
-    model: V4_5ALL
+    model: V6
     instrumental: true

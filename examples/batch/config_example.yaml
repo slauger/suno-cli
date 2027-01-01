@@ -2,8 +2,9 @@
 # Copy to ~/.suno-cli/config.yaml and customize
 
 # Default AI model to use
-# Options: V5, V4_5PLUS, V4_5ALL, V4_5, V4
-default_model: V4_5ALL
+# Options: V6, V6_WILD, V6_MINI, V6_1, V6_1_WILD
+# (V5_5, V5, V4_5PLUS, V4_5ALL, V4_5 and V4 are deprecated)
+default_model: V6
 
 # Default vocal gender
 # Options: male, female
