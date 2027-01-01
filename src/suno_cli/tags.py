@@ -6,7 +6,7 @@ import requests
 from pathlib import Path
 from typing import Optional, Dict, Any
 from mutagen.easyid3 import EasyID3
-from mutagen.id3 import ID3, APIC, error as ID3Error
+from mutagen.id3 import ID3, APIC, ID3NoHeaderError
 from mutagen.mp3 import MP3
 
 
@@ -47,10 +47,11 @@ def set_id3_tags(
         # Set basic tags
         try:
             audio = EasyID3(mp3_file)
-        except ID3Error.ID3NoHeaderError:
+        except ID3NoHeaderError:
             # File has no ID3 tag yet, create one
-            audio = MP3(mp3_file)
-            audio.add_tags()
+            untagged = MP3(mp3_file)
+            untagged.add_tags()
+            untagged.save()
             audio = EasyID3(mp3_file)
 
         # Set available tags
