@@ -340,6 +340,13 @@ def cli(ctx, config):
               help='Vocal gender (default: from config or male)')
 @click.option('--callback-url', help='Callback URL for task completion notifications')
 @click.option('--duration', '-d', type=int, help='Song duration in seconds (10-360, custom mode, V5_5 and V6 models)')
+@click.option('--negative-tags', help='Styles or traits to exclude (custom mode)')
+@click.option('--style-weight', type=click.FloatRange(0, 1), help='How closely to follow the style, 0-1 (custom mode)')
+@click.option('--weirdness', type=click.FloatRange(0, 1), help='Creative deviation, 0-1 (custom mode)')
+@click.option('--audio-weight', type=click.FloatRange(0, 1), help='Weight of the audio/persona influence, 0-1 (custom mode)')
+@click.option('--variety', type=click.IntRange(0, 4), help='Variation between the variants, 0 (off) to 4 (max) (custom mode)')
+@click.option('--persona-id', help='Persona or voice ID to sing the song')
+@click.option('--max-mode', is_flag=True, help='Higher quality for twice the credits (custom mode, V6 models)')
 @click.option('--cover', '-c', type=click.Path(exists=True), help='Custom cover image (overrides API cover)')
 @click.option('--generate-cover', is_flag=True, help='Generate cover art using Suno API (costs credits)')
 @click.option('--artist', help='Artist name for ID3 tags (default: from config or Suno AI)')
@@ -362,6 +369,13 @@ def generate(
     gender: Optional[str],
     callback_url: Optional[str],
     duration: Optional[int],
+    negative_tags: Optional[str],
+    style_weight: Optional[float],
+    weirdness: Optional[float],
+    audio_weight: Optional[float],
+    variety: Optional[int],
+    persona_id: Optional[str],
+    max_mode: bool,
     cover: Optional[str],
     generate_cover: bool,
     artist: Optional[str],
@@ -458,7 +472,14 @@ def generate(
                 vocal_gender=gender,
                 instrumental=instrumental,
                 duration=duration,
-                custom_mode=custom_mode
+                custom_mode=custom_mode,
+                negative_tags=negative_tags,
+                style_weight=style_weight,
+                weirdness=weirdness,
+                audio_weight=audio_weight,
+                variety=variety,
+                persona_id=persona_id,
+                max_mode=max_mode,
             )
 
             console.print(f"[green]✓[/green] Generation started (Task ID: {task_id})")
@@ -603,6 +624,13 @@ class SongJob:
     artist: str
     album: Optional[str]
     track: int
+    negative_tags: Optional[str] = None
+    style_weight: Optional[float] = None
+    weirdness: Optional[float] = None
+    audio_weight: Optional[float] = None
+    variety: Optional[int] = None
+    persona_id: Optional[str] = None
+    max_mode: bool = False
 
 
 def build_song_job(
@@ -664,6 +692,13 @@ def build_song_job(
         artist=get_param('artist', 'default_artist', 'Suno AI'),
         album=get_param('album', 'default_album'),
         track=song_def.get('track') or idx,
+        negative_tags=get_param('negative_tags'),
+        style_weight=get_param('style_weight'),
+        weirdness=get_param('weirdness'),
+        audio_weight=get_param('audio_weight'),
+        variety=get_param('variety'),
+        persona_id=get_param('persona_id'),
+        max_mode=get_param('max_mode', fallback=False),
     )
 
 
@@ -678,6 +713,13 @@ def start_song(client: SunoClient, job: SongJob) -> str:
         instrumental=job.instrumental,
         duration=job.duration,
         custom_mode=True,
+        negative_tags=job.negative_tags,
+        style_weight=job.style_weight,
+        weirdness=job.weirdness,
+        audio_weight=job.audio_weight,
+        variety=job.variety,
+        persona_id=job.persona_id,
+        max_mode=job.max_mode,
     )
 
 
@@ -773,7 +815,9 @@ def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, inte
 
         # Defaults for all songs (all optional, can be overridden per song)
         # Available fields: prompt, style, model, gender, artist, album, cover,
-        #                   generate_cover, instrumental, duration
+        #                   generate_cover, instrumental, duration, negative_tags,
+        #                   style_weight, weirdness, audio_weight, variety,
+        #                   persona_id, max_mode
         defaults:
           prompt: ./default-lyrics.txt   # Default prompt for all songs (optional)
           style: "pop rock, energetic"   # Default style for all songs (optional)

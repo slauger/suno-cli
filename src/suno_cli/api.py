@@ -46,6 +46,16 @@ SIMPLE_PROMPT_LIMIT = 3000
 DURATION_MODELS = CURRENT_MODELS + ('V5_5',)
 DURATION_RANGE = (10, 360)
 
+# Models that support maxMode (doubles the credit cost)
+MAX_MODE_MODELS = CURRENT_MODELS
+# Optional custom mode parameters with a weight between 0 and 1
+WEIGHT_PARAMS = {
+    'style_weight': 'styleWeight',
+    'weirdness': 'weirdnessConstraint',
+    'audio_weight': 'audioWeight',
+}
+VARIETY_RANGE = (0, 4)
+
 VOCAL_GENDERS = {'male': 'm', 'm': 'm', 'female': 'f', 'f': 'f'}
 
 
@@ -153,6 +163,13 @@ class SunoClient:
         instrumental: bool = False,
         duration: Optional[int] = None,
         custom_mode: bool = True,
+        negative_tags: Optional[str] = None,
+        style_weight: Optional[float] = None,
+        weirdness: Optional[float] = None,
+        audio_weight: Optional[float] = None,
+        variety: Optional[int] = None,
+        persona_id: Optional[str] = None,
+        max_mode: bool = False,
     ) -> str:
         """
         Generate a song with Suno AI
@@ -168,6 +185,13 @@ class SunoClient:
             duration: Desired song length in seconds (10-360, custom mode,
                 V5_5 and V6 models only)
             custom_mode: Use custom mode (True) or simple mode (False)
+            negative_tags: Styles or traits to exclude (custom mode)
+            style_weight: How closely to follow the style, 0-1 (custom mode)
+            weirdness: Creative deviation, 0-1 (custom mode)
+            audio_weight: Weight of the audio/persona influence, 0-1 (custom mode)
+            variety: Variation between the variants, 0 (off) to 4 (max) (custom mode)
+            persona_id: Persona or voice ID to sing the song
+            max_mode: Higher quality for twice the credits (custom mode, V6 models)
 
         Returns:
             Task ID for tracking the generation
@@ -214,6 +238,29 @@ class SunoClient:
                     f"Duration must be between {low} and {high} seconds (got {duration})"
                 )
 
+        # Options that only exist in custom mode
+        weights = {
+            'style_weight': style_weight,
+            'weirdness': weirdness,
+            'audio_weight': audio_weight,
+        }
+        custom_only = {'negative_tags': negative_tags, 'variety': variety, **weights}
+        if max_mode:
+            custom_only['max_mode'] = max_mode
+        used = [name for name, value in custom_only.items() if value is not None]
+        if used and not custom_mode:
+            raise SunoAPIError(f"Custom mode (title and style) required for: {', '.join(used)}")
+
+        for name, value in weights.items():
+            if value is not None and not 0 <= value <= 1:
+                raise SunoAPIError(f"{name} must be between 0 and 1 (got {value})")
+
+        if variety is not None and not VARIETY_RANGE[0] <= variety <= VARIETY_RANGE[1]:
+            raise SunoAPIError(f"variety must be between 0 and 4 (got {variety})")
+
+        if max_mode and model_upper not in MAX_MODE_MODELS:
+            raise SunoAPIError(f"max_mode requires one of: {', '.join(MAX_MODE_MODELS)}")
+
         # Build base payload
         payload = {
             "customMode": custom_mode,
@@ -244,6 +291,18 @@ class SunoClient:
 
         if duration is not None:
             payload["duration"] = duration
+
+        if negative_tags:
+            payload["negativeTags"] = negative_tags
+        for name, value in weights.items():
+            if value is not None:
+                payload[WEIGHT_PARAMS[name]] = round(value, 2)
+        if variety is not None:
+            payload["variety"] = variety
+        if persona_id:
+            payload["personaId"] = persona_id
+        if max_mode:
+            payload["maxMode"] = True
 
         result = self._request('POST', f"{self.BASE_URL}/generate", "generate song", json=payload)
         return self._task_id(result)
