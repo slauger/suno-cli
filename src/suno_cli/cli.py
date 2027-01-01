@@ -32,6 +32,7 @@ FILENAME_FORMAT_HELP = (
     f'Filename format (default: "{DEFAULT_FILENAME_FORMAT}"). '
     'Placeholders: {track}, {artist}, {title}, {variant}'
 )
+TASK_NOT_FOUND = "Task {task_id} not found (the API keeps tasks and files for 14 days)"
 INVALID_FILENAME_CHARS = '<>:"/\\|?*'
 
 
@@ -572,7 +573,7 @@ def download(ctx, task_id: str, output: Optional[str], filename_format: Optional
 
             data = client.get_status(task_id).get('data')
             if not data:
-                raise SunoAPIError(f"Task {task_id} not found")
+                raise SunoAPIError(TASK_NOT_FOUND.format(task_id=task_id))
 
             state = data.get('status', 'UNKNOWN')
             if state == 'PENDING':
@@ -1093,7 +1094,7 @@ def status(ctx, task_id: str, api_key: Optional[str]):
         result = client.get_status(task_id)
         data = result.get('data')
         if not data:
-            raise SunoAPIError(f"Task {task_id} not found")
+            raise SunoAPIError(TASK_NOT_FOUND.format(task_id=task_id))
         state = data.get('status', 'UNKNOWN')
         error = task_error(data)
 
