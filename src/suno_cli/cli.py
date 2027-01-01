@@ -339,7 +339,7 @@ def cli(ctx, config):
               type=click.Choice(GENDERS, case_sensitive=False),
               help='Vocal gender (default: from config or male)')
 @click.option('--callback-url', help='Callback URL for task completion notifications')
-@click.option('--duration', '-d', type=int, help='[Experimental] Song duration in seconds')
+@click.option('--duration', '-d', type=int, help='Song duration in seconds (10-360, custom mode, V5_5 and V6 models)')
 @click.option('--cover', '-c', type=click.Path(exists=True), help='Custom cover image (overrides API cover)')
 @click.option('--generate-cover', is_flag=True, help='Generate cover art using Suno API (costs credits)')
 @click.option('--artist', help='Artist name for ID3 tags (default: from config or Suno AI)')
@@ -430,10 +430,6 @@ def generate(
         )
 
     prompt_text = load_content(prompt, "prompt")
-
-    if not custom_mode and len(prompt_text) > 500:
-        console.print(f"[yellow]Warning: Simple mode prompt should be max 500 chars (current: {len(prompt_text)})[/yellow]")
-        console.print("[yellow]Consider using custom mode with --title and --style for longer prompts[/yellow]")
 
     style_text = load_content(style, "style") if custom_mode else None
 

@@ -39,6 +39,13 @@ DEPRECATED_MODELS = ('V5_5', 'V5', 'V4_5PLUS', 'V4_5ALL', 'V4_5', 'V4')
 MODELS = CURRENT_MODELS + DEPRECATED_MODELS
 DEFAULT_MODEL = 'V6'
 
+# Input limits in characters
+TITLE_LIMIT = 80
+SIMPLE_PROMPT_LIMIT = 3000
+# Models that accept a target duration, and its range in seconds
+DURATION_MODELS = CURRENT_MODELS + ('V5_5',)
+DURATION_RANGE = (10, 360)
+
 VOCAL_GENDERS = {'male': 'm', 'm': 'm', 'female': 'f', 'f': 'f'}
 
 
@@ -158,7 +165,8 @@ class SunoClient:
             vocal_gender: Vocal gender (male/female), only used in custom mode.
                 The API treats it as a preference, not a guarantee.
             instrumental: Generate instrumental only (no vocals)
-            duration: Desired song length in seconds (experimental, optional)
+            duration: Desired song length in seconds (10-360, custom mode,
+                V5_5 and V6 models only)
             custom_mode: Use custom mode (True) or simple mode (False)
 
         Returns:
@@ -172,8 +180,11 @@ class SunoClient:
         if model_upper not in MODELS:
             raise SunoAPIError(f"Unknown model '{model}' (available: {', '.join(MODELS)})")
 
-        # Prompt length limits
-        prompt_limit = 3000 if model_upper == "V4" else 5000
+        # Prompt length limits: lyrics in custom mode, a short description otherwise
+        if custom_mode:
+            prompt_limit = 3000 if model_upper == "V4" else 5000
+        else:
+            prompt_limit = SIMPLE_PROMPT_LIMIT
         if len(lyrics) > prompt_limit:
             raise SunoAPIError(
                 f"Prompt too long: {len(lyrics)} chars (limit: {prompt_limit} for {model})"
@@ -188,11 +199,19 @@ class SunoClient:
                 )
 
         # Title length limits
-        if title:
-            title_limit = 80 if model_upper in ["V4", "V4_5ALL"] else 100
-            if len(title) > title_limit:
+        if title and len(title) > TITLE_LIMIT:
+            raise SunoAPIError(f"Title too long: {len(title)} chars (limit: {TITLE_LIMIT})")
+
+        if duration is not None:
+            if not custom_mode or model_upper not in DURATION_MODELS:
                 raise SunoAPIError(
-                    f"Title too long: {len(title)} chars (limit: {title_limit} for {model})"
+                    "Duration requires custom mode and one of these models: "
+                    f"{', '.join(DURATION_MODELS)}"
+                )
+            low, high = DURATION_RANGE
+            if not low <= duration <= high:
+                raise SunoAPIError(
+                    f"Duration must be between {low} and {high} seconds (got {duration})"
                 )
 
         # Build base payload
@@ -223,7 +242,6 @@ class SunoClient:
             payload["title"] = ""
             payload["style"] = ""
 
-        # Add experimental parameters if provided
         if duration is not None:
             payload["duration"] = duration
 
