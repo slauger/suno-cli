@@ -73,3 +73,11 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Releases are created by CI from the commits on main:
+# fix -> patch, feat -> minor, a BREAKING CHANGE footer -> minor while on 0.x
+[tool.semantic_release]
+tag_format = "v{version}"
+commit_parser = "conventional"
+allow_zero_version = true
+major_on_zero = false
