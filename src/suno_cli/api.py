@@ -80,7 +80,10 @@ class SunoClient:
     """Client for interacting with Suno AI via sunoapi.org"""
 
     BASE_URL = "https://api.sunoapi.org/api/v1"
-    COVER_ENDPOINT = "https://api.sunoapi.org/api/v1/generate/cover"
+
+    # successFlag values of a cover task
+    COVER_SUCCESS = '1'
+    COVER_FAILED = '3'
 
     def __init__(self, api_key: str, callback_url: Optional[str] = None):
         """
@@ -98,11 +101,14 @@ class SunoClient:
             "Authorization": f"Bearer {self.api_key}"
         })
 
-    def _request(self, method: str, url: str, action: str, **kwargs) -> Dict:
+    def _request(
+        self, method: str, url: str, action: str, allow_codes: Tuple[int, ...] = (), **kwargs
+    ) -> Dict:
         """
         Send an API request and return the decoded response
 
         The API reports most errors with HTTP 200 and an error code in the body.
+        Codes listed in allow_codes are returned to the caller instead of raised.
 
         Raises:
             SunoAPIError: If the request fails or the API reports an error
@@ -115,7 +121,7 @@ class SunoClient:
             raise SunoAPIError(f"Failed to {action}: {e}")
 
         code = result.get('code')
-        if code is not None and code != 200:
+        if code is not None and code != 200 and code not in allow_codes:
             raise SunoAPIError(f"Failed to {action}: {result.get('msg') or 'API error'} (code {code})")
 
         return result
@@ -324,7 +330,8 @@ class SunoClient:
         """
         Generate cover art for a music task
 
-        Note: This costs additional API credits and can only be called once per music task.
+        Note: This costs additional API credits. The API creates only one cover
+        task per music task, a repeated request returns the existing one.
 
         Args:
             music_task_id: The task ID from generate_song()
@@ -340,28 +347,83 @@ class SunoClient:
             "callBackUrl": self.callback_url
         }
 
-        result = self._request('POST', self.COVER_ENDPOINT, "generate cover", json=payload)
-        return self._task_id(result)
+        # Code 400 with a task ID means that the cover already exists
+        result = self._request(
+            'POST',
+            f"{self.BASE_URL}/suno/cover/generate",
+            "generate cover",
+            allow_codes=(400,),
+            json=payload,
+        )
+        try:
+            return self._task_id(result)
+        except SunoAPIError:
+            raise SunoAPIError(
+                f"Failed to generate cover: {result.get('msg') or 'API error'} "
+                f"(code {result.get('code')})"
+            )
 
-    def get_cover_urls(self, cover_task_id: str) -> Tuple[List[str], Dict]:
+    def get_cover_status(self, cover_task_id: str) -> Dict:
         """
-        Get generated cover image URLs
+        Get generation status for a cover task
 
         Args:
             cover_task_id: Cover task ID from generate_cover()
+
+        Returns:
+            Status dictionary, data.successFlag is 0 (pending), 1 (success),
+            2 (generating) or 3 (failed)
+
+        Raises:
+            SunoAPIError: If status check fails
+        """
+        return self._request(
+            'GET',
+            f"{self.BASE_URL}/suno/cover/record-info",
+            "get cover status",
+            params={"taskId": cover_task_id},
+        )
+
+    def get_cover_urls(
+        self,
+        cover_task_id: str,
+        poll_interval: int = 10,
+        max_wait: int = 300
+    ) -> Tuple[List[str], Dict]:
+        """
+        Wait for a cover task and return the generated image URLs
+
+        Args:
+            cover_task_id: Cover task ID from generate_cover()
+            poll_interval: Seconds between status checks
+            max_wait: Maximum seconds to wait
 
         Returns:
             Tuple of (cover_urls, metadata)
             Typically returns 2 cover variants
 
         Raises:
-            SunoAPIError: If fetching fails
+            SunoAPIError: If cover generation fails or times out
         """
-        # Wait for cover generation to complete
-        cover_urls, metadata = self.wait_for_completion(
-            cover_task_id,
-            poll_interval=5,
-            max_wait=300  # Covers usually faster than songs
-        )
+        start_time = time.time()
 
-        return cover_urls, metadata
+        while True:
+            data = self.get_cover_status(cover_task_id).get('data') or {}
+            flag = str(data.get('successFlag'))
+
+            if flag == self.COVER_SUCCESS:
+                images = (data.get('response') or {}).get('images') or []
+                if not images:
+                    raise SunoAPIError(f"No images in cover response: {data}")
+                return images, data
+
+            if flag == self.COVER_FAILED:
+                error = data.get('errorMessage') or 'Unknown error'
+                raise SunoAPIError(f"Cover generation failed: {error}")
+
+            if time.time() - start_time > max_wait:
+                raise SunoAPIError(
+                    f"Timeout after {max_wait}s waiting for cover task {cover_task_id}"
+                )
+
+            time.sleep(poll_interval)
