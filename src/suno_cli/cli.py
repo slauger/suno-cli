@@ -2,14 +2,19 @@
 CLI interface for suno-cli
 """
 
-import os
-import sys
 import json
+import os
+import re
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import click
 import requests
+import yaml
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
@@ -19,6 +24,15 @@ from .tags import set_id3_tags, extract_tags_from_metadata, TaggingError
 from .config import Config, ConfigError
 
 console = Console()
+
+DEFAULT_FILENAME_FORMAT = "{track} - {artist} - {title} ({variant}).mp3"
+MODELS = ['V5', 'V4_5PLUS', 'V4_5ALL', 'V4_5', 'V4']
+GENDERS = ['male', 'female']
+FILENAME_FORMAT_HELP = (
+    f'Filename format (default: "{DEFAULT_FILENAME_FORMAT}"). '
+    'Placeholders: {track}, {artist}, {title}, {variant}'
+)
+INVALID_FILENAME_CHARS = '<>:"/\\|?*'
 
 
 def warn_if_stream(audio_urls: List[str]) -> None:
@@ -31,40 +45,29 @@ def warn_if_stream(audio_urls: List[str]) -> None:
         )
 
 
-def find_next_variant(output_path: Path, base_filename: str) -> int:
-    """
-    Find the next available variant number for a file.
+def sanitize(value: Optional[str]) -> str:
+    """Replace characters that are not allowed in filenames"""
+    if value is None:
+        return "Unknown"
+    result = str(value)
+    for char in INVALID_FILENAME_CHARS:
+        result = result.replace(char, '_')
+    return result.strip()
 
-    Given a base filename like "01 - Artist - Title", checks for existing files
-    with pattern "01 - Artist - Title (N).mp3" and returns the next free N.
 
-    Args:
-        output_path: Directory where files will be saved
-        base_filename: Filename without variant number and extension
-
-    Returns:
-        Next available variant number (starts at 1)
-    """
-    import re
-
-    variant = 1
-    if not output_path.exists():
-        return variant
-
-    # Find all existing files matching the pattern
-    existing_variants = []
-    pattern = re.escape(base_filename) + r' \((\d+)\)\.mp3$'
-
-    for file in output_path.iterdir():
-        if file.is_file():
-            match = re.match(pattern, file.name)
-            if match:
-                existing_variants.append(int(match.group(1)))
-
-    if existing_variants:
-        variant = max(existing_variants) + 1
-
-    return variant
+def _fill_placeholders(
+    format_string: str,
+    title: Optional[str],
+    artist: Optional[str],
+    track: Optional[int],
+) -> str:
+    """Replace {title}, {artist} and {track}. Track numbers get a leading zero."""
+    track_str = "" if track is None else f"{track:02d}"
+    filename = format_string
+    filename = filename.replace("{title}", sanitize(title))
+    filename = filename.replace("{artist}", sanitize(artist))
+    filename = filename.replace("{track}", track_str)
+    return filename
 
 
 def format_filename_base(
@@ -74,48 +77,16 @@ def format_filename_base(
     track: Optional[int] = None,
 ) -> str:
     """
-    Format base filename without variant number.
+    Format the filename without variant number and extension
 
-    Strips the variant placeholder and extension from format_string,
-    then formats the remaining placeholders.
-
-    Args:
-        format_string: Format string with placeholders
-        title: Song title
-        artist: Artist name
-        track: Track number
-
-    Returns:
-        Base filename without variant number or extension
+    Used to look up which variant numbers are already taken.
     """
-    # Sanitize values for filesystem
-    def sanitize(value: Optional[str]) -> str:
-        if value is None:
-            return "Unknown"
-        invalid_chars = '<>:"/\\|?*'
-        result = str(value)
-        for char in invalid_chars:
-            result = result.replace(char, '_')
-        return result.strip()
-
-    # Remove variant placeholder and extension to get base format
     base_format = format_string
-    base_format = base_format.replace(' ({variant})', '')
-    base_format = base_format.replace('({variant})', '')
-    base_format = base_format.replace('{variant}', '')
-    base_format = base_format.replace('.mp3', '')
+    for variant_part in (' ({variant})', '({variant})', '{variant}', '.mp3'):
+        base_format = base_format.replace(variant_part, '')
     base_format = base_format.rstrip(' -')  # Clean trailing separators
 
-    # Format track number with leading zero if needed
-    track_str = f"{track:02d}" if track is not None and track < 100 else str(track) if track is not None else ""
-
-    # Replace placeholders
-    filename = base_format
-    filename = filename.replace("{title}", sanitize(title))
-    filename = filename.replace("{artist}", sanitize(artist))
-    filename = filename.replace("{track}", track_str)
-
-    return filename
+    return _fill_placeholders(base_format, title, artist, track)
 
 
 def format_filename(
@@ -128,44 +99,50 @@ def format_filename(
     """
     Format filename using placeholders
 
-    Args:
-        format_string: Format string with placeholders
-        title: Song title
-        artist: Artist name
-        track: Track number
-        variant: Variant number (1, 2, etc.)
-
-    Returns:
-        Formatted filename
-
     Placeholders:
         {title} - Song title
         {artist} - Artist name
         {track} - Track number (formatted with leading zero if < 10)
         {variant} - Variant number
     """
-    # Sanitize values for filesystem
-    def sanitize(value: Optional[str]) -> str:
-        if value is None:
-            return "Unknown"
-        # Replace invalid filename characters
-        invalid_chars = '<>:"/\\|?*'
-        result = str(value)
-        for char in invalid_chars:
-            result = result.replace(char, '_')
-        return result.strip()
+    filename = _fill_placeholders(format_string, title, artist, track)
+    return filename.replace("{variant}", str(variant))
 
-    # Format track number with leading zero if needed
-    track_str = f"{track:02d}" if track is not None and track < 100 else str(track) if track is not None else ""
 
-    # Replace placeholders
-    filename = format_string
-    filename = filename.replace("{title}", sanitize(title))
-    filename = filename.replace("{artist}", sanitize(artist))
-    filename = filename.replace("{track}", track_str)
-    filename = filename.replace("{variant}", str(variant))
+def find_next_variant(output_path: Path, base_filename: str) -> int:
+    """
+    Find the next available variant number for a file.
 
-    return filename
+    Given a base filename like "01 - Artist - Title", checks for existing files
+    with pattern "01 - Artist - Title (N).mp3" and returns the next free N.
+    """
+    if not output_path.exists():
+        return 1
+
+    pattern = re.escape(base_filename) + r' \((\d+)\)\.mp3$'
+    existing_variants = [
+        int(match.group(1))
+        for file in output_path.iterdir()
+        if file.is_file() and (match := re.match(pattern, file.name))
+    ]
+
+    return max(existing_variants) + 1 if existing_variants else 1
+
+
+def next_output_file(
+    output_path: Path,
+    filename_format: str,
+    title: Optional[str],
+    artist: Optional[str],
+    track: Optional[int],
+) -> Path:
+    """Build the path for a new audio file without overwriting existing variants"""
+    base_filename = format_filename_base(filename_format, title=title, artist=artist, track=track)
+    variant = find_next_variant(output_path, base_filename)
+    filename = format_filename(
+        filename_format, title=title, artist=artist, track=track, variant=variant
+    )
+    return output_path / filename
 
 
 def load_content(source: str, content_type: str = "content") -> str:
@@ -206,6 +183,119 @@ def load_content(source: str, content_type: str = "content") -> str:
     return source
 
 
+def require_api_key(config: Config, api_key: Optional[str]) -> str:
+    """Resolve the API key (CLI/env > config file) or exit with an error"""
+    api_key = api_key or config.get('api_key') or os.getenv('SUNO_API_KEY')
+    if not api_key:
+        console.print("[red]Error: SUNO_API_KEY not found[/red]")
+        console.print("Set it in config file, environment variable, or use --api-key option")
+        sys.exit(1)
+    return api_key
+
+
+def require_output_dir(config: Config, output: Optional[str]) -> Path:
+    """Resolve the output directory (CLI > config file), create it or exit with an error"""
+    output = output or config.get('default_output_dir')
+    if not output:
+        console.print("[red]Error: Output directory required[/red]")
+        console.print("Specify with -o/--output or set default_output_dir in config file")
+        sys.exit(1)
+    output_path = Path(output)
+    output_path.mkdir(parents=True, exist_ok=True)
+    return output_path
+
+
+def fetch_generated_cover(client: SunoClient, task_id: str, output_path: Path) -> Optional[str]:
+    """
+    Generate cover art for a music task and download all variants
+
+    Returns:
+        Path of the first cover (used for embedding) or None if no cover was returned
+
+    Raises:
+        SunoAPIError: If cover generation or download fails
+    """
+    cover_task_id = client.generate_cover(task_id)
+    cover_urls, _ = client.get_cover_urls(cover_task_id)
+
+    for idx, cover_url in enumerate(cover_urls, 1):
+        client.download_audio(cover_url, str(output_path / f"cover_{idx}.jpg"))
+
+    return str(output_path / "cover_1.jpg") if cover_urls else None
+
+
+def save_variants(
+    client: SunoClient,
+    audio_urls: List[str],
+    metadata: Dict[str, Any],
+    output_path: Path,
+    filename_format: str,
+    artist: Optional[str],
+    title: Optional[str] = None,
+    album: Optional[str] = None,
+    track: Optional[int] = None,
+    cover: Optional[str] = None,
+    tags: bool = True,
+    notify: Optional[Callable[[str], None]] = None,
+) -> List[Path]:
+    """
+    Download all variants of a task and set their ID3 tags
+
+    Args:
+        metadata: Task data from the API, used for title, genre and cover
+        cover: Cover file or URL to embed (overrides the cover from the API)
+        tags: Set ID3 tags after downloading
+        notify: Optional callback for progress messages
+
+    Returns:
+        List of downloaded files
+    """
+    notify = notify or (lambda message: None)
+    tag_info = extract_tags_from_metadata(metadata)
+    song_title = tag_info.get('title') or title
+    files = []
+
+    for idx, url in enumerate(audio_urls, 1):
+        notify(f"Downloading variant {idx}/{len(audio_urls)}...")
+
+        # Priority: explicit track > auto-numbering (if multiple variants) > None
+        track_num = track if track is not None else (idx if len(audio_urls) > 1 else None)
+
+        output_file = next_output_file(output_path, filename_format, song_title, artist, track_num)
+        client.download_audio(url, str(output_file))
+        files.append(output_file)
+
+        if not tags:
+            continue
+
+        try:
+            set_id3_tags(
+                mp3_file=str(output_file),
+                title=song_title,
+                artist=artist,
+                album=album,
+                genre=tag_info.get('genre'),
+                year=str(datetime.now().year),
+                track_number=track_num,
+                cover_url=tag_info.get('cover_url') if not cover else None,
+                cover_file=cover,
+            )
+        except TaggingError as e:
+            console.print(
+                f"[yellow]Warning: Could not set tags for {output_file.name}: {e}[/yellow]"
+            )
+
+    return files
+
+
+def save_metadata(output_path: Path, task_id: str, metadata: Dict[str, Any]) -> Path:
+    """Store the raw task data next to the audio files"""
+    metadata_file = output_path / f"metadata-{task_id}.json"
+    with open(metadata_file, 'w', encoding='utf-8') as f:
+        json.dump(metadata, f, indent=2)
+    return metadata_file
+
+
 @click.group(context_settings=dict(help_option_names=['-h', '--help']))
 @click.version_option()
 @click.option('--config', type=click.Path(), help='Path to config file (default: ~/.suno-cli/config.yaml)')
@@ -232,11 +322,11 @@ def cli(ctx, config):
 @click.option('--style', '-s', help='Music style/genre (string or file path) - required for custom mode')
 @click.option('--output', '-o', type=click.Path(), help='Output directory')
 @click.option('--model', '-m',
-              type=click.Choice(['V5', 'V4_5PLUS', 'V4_5ALL', 'V4_5', 'V4'], case_sensitive=False),
+              type=click.Choice(MODELS, case_sensitive=False),
               help='AI model (default: from config or V4_5ALL)')
 @click.option('--instrumental', is_flag=True, help='Generate instrumental only (no vocals)')
 @click.option('--gender', '-g',
-              type=click.Choice(['male', 'female'], case_sensitive=False),
+              type=click.Choice(GENDERS, case_sensitive=False),
               help='Vocal gender (default: from config or male)')
 @click.option('--callback-url', help='Callback URL for task completion notifications')
 @click.option('--duration', '-d', type=int, help='[Experimental] Song duration in seconds')
@@ -246,7 +336,7 @@ def cli(ctx, config):
 @click.option('--album', help='Album name for ID3 tags')
 @click.option('--track', type=int, help='Track number for ID3 tags (e.g., 5 for track 5 of album)')
 @click.option('--no-tags', is_flag=True, help='Skip ID3 tag generation')
-@click.option('--filename-format', help='Filename format (default: "{track} - {artist} - {title} ({variant}).mp3"). Placeholders: {track}, {artist}, {title}, {variant}')
+@click.option('--filename-format', help=FILENAME_FORMAT_HELP)
 @click.option('--api-key', envvar='SUNO_API_KEY', help='Suno API key (or set SUNO_API_KEY env var)')
 @click.option('--poll-interval', type=int, help='Status polling interval in seconds (default: from config or 10)')
 @click.option('--max-wait', type=int, help='Maximum wait time in seconds (default: from config or 600)')
@@ -256,22 +346,22 @@ def generate(
     prompt: str,
     title: Optional[str],
     style: Optional[str],
-    output: str,
-    model: str,
+    output: Optional[str],
+    model: Optional[str],
     instrumental: bool,
-    gender: str,
+    gender: Optional[str],
     callback_url: Optional[str],
     duration: Optional[int],
     cover: Optional[str],
     generate_cover: bool,
-    artist: str,
+    artist: Optional[str],
     album: Optional[str],
     track: Optional[int],
     no_tags: bool,
     filename_format: Optional[str],
     api_key: Optional[str],
-    poll_interval: int,
-    max_wait: int
+    poll_interval: Optional[int],
+    max_wait: Optional[int],
 ):
     """
     Generate music with Suno AI
@@ -302,26 +392,14 @@ def generate(
         # Custom mode - files
         suno generate --prompt lyrics.txt -t "My Song" -s style.txt -o ./output
 
-        # Custom mode - mixed
-        suno generate -p lyrics.txt -t "My Song" -s "pop, energetic" -o ./output
-
         # Instrumental with file
         suno generate -p prompt.txt -t "Ambient" -s "ambient, cinematic" --instrumental -o ./output
     """
-    # Get config
     config = ctx.obj.get('config', Config())
 
-    # Apply config defaults (Priority: CLI args > config file > hardcoded defaults)
-    if not api_key:
-        api_key = config.get('api_key') or os.getenv('SUNO_API_KEY')
-
-    if not output:
-        output = config.get('default_output_dir')
-
-    if not output:
-        console.print("[red]Error: Output directory required[/red]")
-        console.print("Specify with -o/--output or set default_output_dir in config file")
-        sys.exit(1)
+    # Priority: CLI args > config file > hardcoded defaults
+    api_key = require_api_key(config, api_key)
+    output_path = require_output_dir(config, output)
 
     model = model or config.get('default_model', 'V4_5ALL')
     gender = gender or config.get('default_gender', 'male')
@@ -330,44 +408,27 @@ def generate(
     callback_url = callback_url or config.get('callback_url')
     poll_interval = poll_interval if poll_interval is not None else config.get('poll_interval', 10)
     max_wait = max_wait if max_wait is not None else config.get('max_wait', 600)
-    filename_format = filename_format or config.get('filename_format', '{track} - {artist} - {title} ({variant}).mp3')
+    filename_format = filename_format or config.get('filename_format', DEFAULT_FILENAME_FORMAT)
 
-    # Get API key
-    if not api_key:
-        console.print("[red]Error: SUNO_API_KEY not found[/red]")
-        console.print("Set it in config file, environment variable, or use --api-key option")
-        sys.exit(1)
-
-    # Determine mode based on title and style presence
+    # Custom mode needs both title and style, otherwise the API picks them
     custom_mode = bool(title and style)
+    if not custom_mode and (title or style):
+        console.print(
+            "[yellow]Warning: --title and --style only work together, "
+            "falling back to simple mode[/yellow]"
+        )
 
-    # Validate mode requirements
-    if custom_mode and not (title and style):
-        console.print("[red]Error: Custom mode requires both --title and --style[/red]")
-        sys.exit(1)
-
-    # Handle prompt parameter (can be file, URL, or string)
     prompt_text = load_content(prompt, "prompt")
 
-    # Validate prompt length based on mode
     if not custom_mode and len(prompt_text) > 500:
         console.print(f"[yellow]Warning: Simple mode prompt should be max 500 chars (current: {len(prompt_text)})[/yellow]")
         console.print("[yellow]Consider using custom mode with --title and --style for longer prompts[/yellow]")
 
-    # Handle style parameter (can be file, URL, or string) in custom mode
-    style_text = None
-    if custom_mode and style:
-        style_text = load_content(style, "style")
+    style_text = load_content(style, "style") if custom_mode else None
 
-    # Create output directory
-    output_path = Path(output)
-    output_path.mkdir(parents=True, exist_ok=True)
-
-    # Initialize client with callback URL if provided
-    client = SunoClient(api_key, callback_url=callback_url if callback_url else None)
+    client = SunoClient(api_key, callback_url=callback_url)
 
     try:
-        # Show mode info
         mode_str = "Custom Mode" if custom_mode else "Simple Mode (AI will generate title & style)"
         console.print(f"[dim]Mode: {mode_str}[/dim]")
 
@@ -376,9 +437,11 @@ def generate(
             TextColumn("[progress.description]{task.description}"),
             console=console
         ) as progress:
-            # Start generation
-            task_desc = f"Starting generation for '{title}'..." if title else "Starting generation..."
-            task = progress.add_task(task_desc, total=None)
+            label = f"'{title}'" if custom_mode else "song"
+            task = progress.add_task(f"Starting generation for {label}...", total=None)
+
+            def notify(message: str) -> None:
+                progress.update(task, description=message)
 
             task_id = client.generate_song(
                 lyrics=prompt_text,
@@ -393,8 +456,7 @@ def generate(
 
             console.print(f"[green]✓[/green] Generation started (Task ID: {task_id})")
 
-            # Wait for completion
-            progress.update(task, description=f"Generating '{title}' (this may take 2-3 minutes)...")
+            notify(f"Generating {label} (this may take 2-3 minutes)...")
 
             audio_urls, metadata = client.wait_for_completion(
                 task_id,
@@ -405,108 +467,35 @@ def generate(
 
             console.print(f"[green]✓[/green] Generation complete! Found {len(audio_urls)} variant(s)")
 
-            # Generate cover art if requested (costs additional credits!)
-            generated_cover_urls = []
-            if generate_cover and not cover:  # Only if no custom cover provided
+            # Cover priority: custom --cover > first generated cover > API song cover
+            if generate_cover and not cover:
+                console.print("[yellow]Generating cover art (costs API credits)...[/yellow]")
+                notify("Generating cover art...")
                 try:
-                    console.print(f"[yellow]Generating cover art (costs API credits)...[/yellow]")
-                    progress.update(task, description="Generating cover art...")
-
-                    cover_task_id = client.generate_cover(task_id)
-                    console.print(f"[green]✓[/green] Cover generation started (Task ID: {cover_task_id})")
-
-                    # Wait for cover generation
-                    progress.update(task, description="Waiting for cover generation...")
-                    generated_cover_urls, cover_metadata = client.get_cover_urls(cover_task_id)
-
-                    console.print(f"[green]✓[/green] Cover generated! Found {len(generated_cover_urls)} variant(s)")
-
-                    # Download cover variants
-                    for idx, cover_url in enumerate(generated_cover_urls, 1):
-                        cover_file = output_path / f"cover_{idx}.jpg"
-                        progress.update(task, description=f"Downloading cover {idx}...")
-                        client.download_audio(cover_url, str(cover_file))  # Reuse download function
-                        console.print(f"[green]✓[/green] Cover saved: {cover_file.name}")
-
+                    cover = fetch_generated_cover(client, task_id, output_path)
+                    console.print("[green]✓[/green] Cover art saved")
                 except SunoAPIError as e:
                     console.print(f"[yellow]Warning: Cover generation failed: {e}[/yellow]")
-                    console.print(f"[yellow]Continuing with song-embedded cover...[/yellow]")
+                    console.print("[yellow]Continuing with song-embedded cover...[/yellow]")
 
-            # Extract tag information from metadata
-            tag_info = extract_tags_from_metadata(metadata)
-
-            # Determine which cover to use for MP3 embedding
-            # Priority: custom --cover > first generated cover > API song cover
-            cover_for_embedding = cover
-            if not cover_for_embedding and generated_cover_urls:
-                # Use first generated cover
-                cover_for_embedding = str(output_path / "cover_1.jpg")
-
-            # Download audio files
-            for idx, url in enumerate(audio_urls, 1):
-                progress.update(task, description=f"Downloading variant {idx}/{len(audio_urls)}...")
-
-                # Determine track number for filename
-                # Priority: --track option > auto-numbering (if multiple variants) > None
-                track_num = track if track is not None else (idx if len(audio_urls) > 1 else None)
-
-                # Get base filename (without variant) for finding next available number
-                base_filename = format_filename_base(
-                    filename_format,
-                    title=tag_info.get('title') or title,
-                    artist=artist,
-                    track=track_num,
-                )
-
-                # Find next available variant number (avoids overwriting existing files)
-                next_variant = find_next_variant(output_path, base_filename)
-
-                # Format filename with the next available variant
-                filename = format_filename(
-                    filename_format,
-                    title=tag_info.get('title') or title,
-                    artist=artist,
-                    track=track_num,
-                    variant=next_variant
-                )
-                output_file = output_path / filename
-                client.download_audio(url, str(output_file))
-
+            files = save_variants(
+                client,
+                audio_urls,
+                metadata,
+                output_path,
+                filename_format,
+                artist=artist,
+                title=title,
+                album=album,
+                track=track,
+                cover=cover,
+                tags=not no_tags,
+                notify=notify,
+            )
+            for output_file in files:
                 console.print(f"[green]✓[/green] Downloaded: {output_file}")
 
-                # Set ID3 tags (unless disabled)
-                if not no_tags:
-                    try:
-                        progress.update(task, description=f"Setting ID3 tags for variant {idx}...")
-
-                        # Determine year (current year)
-                        from datetime import datetime
-                        current_year = str(datetime.now().year)
-
-                        # Set tags
-                        # Cover priority: custom file > generated cover > API song cover URL
-                        set_id3_tags(
-                            mp3_file=str(output_file),
-                            title=tag_info.get('title') or title,
-                            artist=artist,
-                            album=album,
-                            genre=tag_info.get('genre'),
-                            year=current_year,
-                            track_number=track_num,
-                            cover_url=tag_info.get('cover_url') if not cover_for_embedding else None,
-                            cover_file=cover_for_embedding
-                        )
-
-                        console.print(f"[green]✓[/green] Tags set: {output_file.name}")
-
-                    except TaggingError as e:
-                        console.print(f"[yellow]Warning: Could not set tags for {output_file.name}: {e}[/yellow]")
-
-            # Save metadata
-            metadata_file = output_path / f"metadata-{task_id}.json"
-            with open(metadata_file, 'w', encoding='utf-8') as f:
-                json.dump(metadata, f, indent=2)
-
+            metadata_file = save_metadata(output_path, task_id, metadata)
             console.print(f"[green]✓[/green] Metadata saved: {metadata_file.name}")
 
         console.print(f"\n[bold green]Success![/bold green] Generated {len(audio_urls)} variant(s) in {output_path}")
@@ -522,10 +511,10 @@ def generate(
 @cli.command()
 @click.argument('task_id')
 @click.option('--output', '-o', type=click.Path(), help='Output directory')
-@click.option('--filename-format', help='Filename format (default: "{track} - {artist} - {title} ({variant}).mp3"). Placeholders: {track}, {artist}, {title}, {variant}')
+@click.option('--filename-format', help=FILENAME_FORMAT_HELP)
 @click.option('--api-key', envvar='SUNO_API_KEY', help='Suno API key')
 @click.pass_context
-def download(ctx, task_id: str, output: str, filename_format: Optional[str], api_key: Optional[str]):
+def download(ctx, task_id: str, output: Optional[str], filename_format: Optional[str], api_key: Optional[str]):
     """
     Download a previously generated song by task ID
 
@@ -534,30 +523,11 @@ def download(ctx, task_id: str, output: str, filename_format: Optional[str], api
     Example:
         suno download abc123def456 -o ./output
     """
-    # Get config
     config = ctx.obj.get('config', Config())
 
-    # Apply config defaults
-    if not api_key:
-        api_key = config.get('api_key') or os.getenv('SUNO_API_KEY')
-
-    if not output:
-        output = config.get('default_output_dir')
-
-    if not output:
-        console.print("[red]Error: Output directory required[/red]")
-        console.print("Specify with -o/--output or set default_output_dir in config file")
-        sys.exit(1)
-
-    if not api_key:
-        console.print("[red]Error: SUNO_API_KEY not found[/red]")
-        console.print("Set it in config file, environment variable, or use --api-key option")
-        sys.exit(1)
-
-    filename_format = filename_format or config.get('filename_format', '{track} - {artist} - {title} ({variant}).mp3')
-
-    output_path = Path(output)
-    output_path.mkdir(parents=True, exist_ok=True)
+    api_key = require_api_key(config, api_key)
+    output_path = require_output_dir(config, output)
+    filename_format = filename_format or config.get('filename_format', DEFAULT_FILENAME_FORMAT)
 
     client = SunoClient(api_key)
 
@@ -592,42 +562,20 @@ def download(ctx, task_id: str, output: str, filename_format: Optional[str], api
 
             console.print(f"[green]✓[/green] Found {len(audio_urls)} audio file(s)")
 
-            # Extract metadata for filename formatting
-            tag_info = extract_tags_from_metadata(data)
-
-            for idx, url in enumerate(audio_urls, 1):
-                progress.update(task, description=f"Downloading file {idx}/{len(audio_urls)}...")
-
-                track_num = idx if len(audio_urls) > 1 else None
-
-                # Get base filename (without variant) for finding next available number
-                base_filename = format_filename_base(
-                    filename_format,
-                    title=tag_info.get('title'),
-                    artist=config.get('default_artist', 'Suno AI'),
-                    track=track_num,
-                )
-
-                # Find next available variant number (avoids overwriting existing files)
-                next_variant = find_next_variant(output_path, base_filename)
-
-                # Format filename with the next available variant
-                filename = format_filename(
-                    filename_format,
-                    title=tag_info.get('title'),
-                    artist=config.get('default_artist', 'Suno AI'),
-                    track=track_num,
-                    variant=next_variant
-                )
-                output_file = output_path / filename
-                client.download_audio(url, str(output_file))
-
+            files = save_variants(
+                client,
+                audio_urls,
+                data,
+                output_path,
+                filename_format,
+                artist=config.get('default_artist', 'Suno AI'),
+                tags=False,
+                notify=lambda message: progress.update(task, description=message),
+            )
+            for output_file in files:
                 console.print(f"[green]✓[/green] Downloaded: {output_file}")
 
-            metadata_file = output_path / f"metadata-{task_id}.json"
-            with open(metadata_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2)
-
+            metadata_file = save_metadata(output_path, task_id, data)
             console.print(f"[green]✓[/green] Metadata saved: {metadata_file.name}")
 
         console.print(f"\n[bold green]Success![/bold green] Downloaded {len(audio_urls)} file(s) to {output_path}")
@@ -637,33 +585,118 @@ def download(ctx, task_id: str, output: str, filename_format: Optional[str], api
         sys.exit(1)
 
 
-def process_song_download(
+@dataclass
+class SongJob:
+    """A single song of a batch file with all defaults resolved"""
+    idx: int
+    title: str
+    prompt: str
+    style: str
+    output_path: Path
+    model: str
+    gender: str
+    instrumental: bool
+    duration: Optional[int]
+    cover: Optional[str]
+    generate_cover: bool
+    artist: str
+    album: Optional[str]
+    track: int
+
+
+def build_song_job(
+    idx: int,
+    song_def: Dict[str, Any],
+    yaml_defaults: Dict[str, Any],
+    config: Config,
+    output_base: str,
+    use_subdirectories: bool,
+) -> SongJob:
+    """
+    Resolve a song definition from a batch file
+
+    Parameter priority: song > YAML defaults > config file > fallback
+
+    Raises:
+        click.ClickException: If a required field is missing
+    """
+    def get_param(key, config_key=None, fallback=None):
+        if song_def.get(key) is not None:
+            return song_def[key]
+        if yaml_defaults.get(key) is not None:
+            return yaml_defaults[key]
+        if config_key:
+            return config.get(config_key, fallback)
+        return fallback
+
+    title = song_def.get('title')
+    prompt_param = get_param('prompt')
+    style_param = get_param('style')
+
+    for field, value in (('title', title), ('prompt', prompt_param), ('style', style_param)):
+        if not value:
+            raise click.ClickException(f"Song {idx} missing required field '{field}'")
+
+    # Output priority: song 'output' (relative to the base) > subdirectory > base
+    output_dir = song_def.get('output')
+    if output_dir:
+        output_path = Path(output_dir)
+        if not output_path.is_absolute():
+            output_path = Path(output_base) / output_dir
+    elif use_subdirectories:
+        output_path = Path(output_base) / f"song_{idx:02d}"
+    else:
+        output_path = Path(output_base)
+
+    return SongJob(
+        idx=idx,
+        title=title,
+        prompt=load_content(prompt_param, f"prompt for song {idx}"),
+        style=load_content(style_param, f"style for song {idx}"),
+        output_path=output_path,
+        model=get_param('model', 'default_model', 'V4_5ALL'),
+        gender=get_param('gender', 'default_gender', 'male'),
+        instrumental=get_param('instrumental', fallback=False),
+        duration=get_param('duration'),
+        cover=get_param('cover'),
+        generate_cover=get_param('generate_cover', fallback=False),
+        artist=get_param('artist', 'default_artist', 'Suno AI'),
+        album=get_param('album', 'default_album'),
+        track=song_def.get('track') or idx,
+    )
+
+
+def start_song(client: SunoClient, job: SongJob) -> str:
+    """Start the generation for a batch song and return its task ID"""
+    return client.generate_song(
+        lyrics=job.prompt,
+        title=job.title,
+        style=job.style,
+        model=job.model,
+        vocal_gender=job.gender,
+        instrumental=job.instrumental,
+        duration=job.duration,
+        custom_mode=True,
+    )
+
+
+def finish_song(
     client: SunoClient,
+    job: SongJob,
     task_id: str,
-    title: str,
-    output_path: Path,
-    cover: Optional[str],
-    generate_cover: bool,
-    artist: str,
-    album: Optional[str],
-    track: Optional[int],
     filename_format: str,
     poll_interval: int,
     max_wait: int,
-    progress_task=None,
-    progress_obj=None
-) -> tuple[int, int]:
+    notify: Callable[[str], None],
+) -> bool:
     """
-    Download and process a completed song task
+    Wait for a batch song, then download and tag all variants
 
     Returns:
-        tuple of (completed_count, failed_count)
+        True if the song was downloaded, False if it failed
     """
     try:
-        # Wait for completion
-        if progress_obj and progress_task:
-            progress_obj.update(progress_task, description=f"Waiting for '{title}'...")
-
+        notify(f"Waiting for '{job.title}'...")
         audio_urls, metadata = client.wait_for_completion(
             task_id,
             poll_interval=poll_interval,
@@ -671,92 +704,50 @@ def process_song_download(
         )
         warn_if_stream(audio_urls)
 
-        if progress_obj and progress_task:
-            progress_obj.update(progress_task, description=f"Completed '{title}', downloading...")
+        notify(f"Completed '{job.title}', downloading...")
+        job.output_path.mkdir(parents=True, exist_ok=True)
 
-        # Create output directory
-        output_path.mkdir(parents=True, exist_ok=True)
-
-        # Generate cover if requested
-        generated_cover_urls = []
-        if generate_cover and not cover:
+        cover = job.cover
+        if job.generate_cover and not cover:
             try:
-                cover_task_id = client.generate_cover(task_id)
-                generated_cover_urls, _ = client.get_cover_urls(cover_task_id)
+                cover = fetch_generated_cover(client, task_id, job.output_path)
+            except SunoAPIError as e:
+                console.print(f"[yellow]Warning: Cover generation failed: {e}[/yellow]")
 
-                # Download cover variants
-                for cover_idx, cover_url in enumerate(generated_cover_urls, 1):
-                    cover_file = output_path / f"cover_{cover_idx}.jpg"
-                    client.download_audio(cover_url, str(cover_file))
+        save_variants(
+            client,
+            audio_urls,
+            metadata,
+            job.output_path,
+            filename_format,
+            artist=job.artist,
+            title=job.title,
+            album=job.album,
+            track=job.track,
+            cover=cover,
+        )
+        save_metadata(job.output_path, task_id, metadata)
 
-            except SunoAPIError:
-                pass  # Silently continue without generated cover
-
-        # Determine cover for embedding
-        cover_for_embedding = cover
-        if not cover_for_embedding and generated_cover_urls:
-            cover_for_embedding = str(output_path / "cover_1.jpg")
-
-        # Extract tag information
-        tag_info = extract_tags_from_metadata(metadata)
-
-        # Download audio files
-        for audio_idx, url in enumerate(audio_urls, 1):
-            # Determine track number for filename
-            track_num = track if track is not None else (audio_idx if len(audio_urls) > 1 else None)
-
-            # Get base filename (without variant) for finding next available number
-            base_filename = format_filename_base(
-                filename_format,
-                title=tag_info.get('title') or title,
-                artist=artist,
-                track=track_num,
-            )
-
-            # Find next available variant number (avoids overwriting existing files)
-            next_variant = find_next_variant(output_path, base_filename)
-
-            # Format filename with the next available variant
-            filename = format_filename(
-                filename_format,
-                title=tag_info.get('title') or title,
-                artist=artist,
-                track=track_num,
-                variant=next_variant
-            )
-            output_file = output_path / filename
-            client.download_audio(url, str(output_file))
-
-            # Set ID3 tags
-            try:
-                from datetime import datetime
-                current_year = str(datetime.now().year)
-
-                set_id3_tags(
-                    mp3_file=str(output_file),
-                    title=tag_info.get('title') or title,
-                    artist=artist,
-                    album=album,
-                    genre=tag_info.get('genre'),
-                    year=current_year,
-                    track_number=track_num,
-                    cover_url=tag_info.get('cover_url') if not cover_for_embedding else None,
-                    cover_file=cover_for_embedding
-                )
-            except TaggingError:
-                pass  # Continue without tags
-
-        # Save metadata
-        metadata_file = output_path / f"metadata-{task_id}.json"
-        with open(metadata_file, 'w', encoding='utf-8') as f:
-            json.dump(metadata, f, indent=2)
-
-        console.print(f"[green]✓[/green] {title} -> {output_path}")
-        return (1, 0)  # 1 completed, 0 failed
+        console.print(f"[green]✓[/green] {job.title} -> {job.output_path}")
+        return True
 
     except SunoAPIError as e:
-        console.print(f"[red]✗[/red] {title}: {e}")
-        return (0, 1)  # 0 completed, 1 failed
+        console.print(f"[red]✗[/red] {job.title}: {e}")
+        return False
+
+
+def ask_continue(question: str) -> str:
+    """Ask whether to continue a batch. Returns 'Y' (yes), 'N' (no) or 'A' (all)."""
+    console.print()
+    answer = click.prompt(
+        question,
+        type=click.Choice(['Y', 'n', 'A'], case_sensitive=False),
+        default='Y',
+        show_choices=True,
+        show_default=False
+    ).upper()
+    console.print()
+    return answer
 
 
 @cli.command()
@@ -765,14 +756,14 @@ def process_song_download(
 @click.option('--parallel', '-p', is_flag=True, help='Generate songs in parallel (starts all at once)')
 @click.option('--interactive', '-i', is_flag=True, help='Ask before processing each song (sequential mode only)')
 @click.option('--delay', '-d', type=int, default=0, help='Delay in seconds between starting each song (ignored with --parallel)')
-@click.option('--filename-format', help='Filename format (default: "{track} - {artist} - {title} ({variant}).mp3"). Placeholders: {track}, {artist}, {title}, {variant}')
+@click.option('--filename-format', help=FILENAME_FORMAT_HELP)
 @click.option('--api-key', envvar='SUNO_API_KEY', help='Suno API key (or set SUNO_API_KEY env var)')
 @click.pass_context
 def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, interactive: bool, delay: int, filename_format: Optional[str], api_key: Optional[str]):
     """
     Generate multiple songs from a YAML batch file
 
-    BATCH_FILE: Path or URL to YAML file containing song definitions
+    BATCH_FILE: Path to YAML file containing song definitions
 
     Example YAML format:
         # Global settings
@@ -821,40 +812,23 @@ def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, inte
         4. Config file default_output_dir
 
     Examples:
-        # With subdirectories (default)
+        # All songs in one directory (default)
         suno batch songs.yaml -o ./album
 
-        # All songs in one directory
-        suno batch songs-single-dir.yaml  # (with use_subdirectories: false)
+        # One subdirectory per song
+        suno batch songs-subdirs.yaml  # (with use_subdirectories: true)
 
         # Parallel generation
         suno batch songs.yaml --parallel
-
-        # From URL
-        suno batch https://example.com/album.yaml
     """
-    import yaml
-    import time as time_module
-    from datetime import datetime
-
-    # Get config
     config = ctx.obj.get('config', Config())
 
-    # Apply config defaults
-    if not api_key:
-        api_key = config.get('api_key') or os.getenv('SUNO_API_KEY')
+    api_key = require_api_key(config, api_key)
+    filename_format = filename_format or config.get('filename_format', DEFAULT_FILENAME_FORMAT)
 
-    if not api_key:
-        console.print("[red]Error: SUNO_API_KEY not found[/red]")
-        console.print("Set it in config file, environment variable, or use --api-key option")
-        sys.exit(1)
-
-    filename_format = filename_format or config.get('filename_format', '{track} - {artist} - {title} ({variant}).mp3')
-
-    # Load batch YAML (supports files and URLs)
     try:
         yaml_content = load_content(batch_file, "batch YAML")
-        batch_data = yaml.safe_load(yaml_content)
+        batch_data = yaml.safe_load(yaml_content) or {}
     except Exception as e:
         console.print(f"[red]Error loading batch file: {e}[/red]")
         sys.exit(1)
@@ -865,14 +839,13 @@ def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, inte
         console.print("Expected format: songs: [...]")
         sys.exit(1)
 
-    # Get global settings from YAML
-    yaml_output_base = batch_data.get('output_base')
     use_subdirectories = batch_data.get('use_subdirectories', False)
-    yaml_defaults = batch_data.get('defaults', {})
+    yaml_defaults = batch_data.get('defaults') or {}
 
-    # Determine final output_base
     # Priority: CLI --output-base > YAML output_base > config default_output_dir
-    final_output_base = output_base or yaml_output_base or config.get('default_output_dir')
+    final_output_base = (
+        output_base or batch_data.get('output_base') or config.get('default_output_dir')
+    )
 
     if not final_output_base:
         console.print("[red]Error: No output directory specified[/red]")
@@ -883,337 +856,141 @@ def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, inte
     console.print(f"[dim]Mode: {'Parallel' if parallel else 'Sequential'}[/dim]")
     console.print(f"[dim]Output: {final_output_base} (subdirectories: {use_subdirectories})[/dim]")
 
-    # Warn if interactive mode is used with parallel mode
     if interactive and parallel:
         console.print("[yellow]Warning: --interactive is ignored in parallel mode[/yellow]")
         interactive = False
     elif interactive and len(songs) == 1:
-        # No point asking if only 1 song
-        interactive = False
+        interactive = False  # Nothing to ask with a single song
 
     if interactive:
         console.print("[dim]Interactive mode: You will be prompted after each song[/dim]")
 
-    console.print()  # Empty line
+    # Resolve and validate every song before the first one costs credits
+    jobs = [
+        build_song_job(idx, song_def, yaml_defaults, config, final_output_base, use_subdirectories)
+        for idx, song_def in enumerate(songs, 1)
+    ]
+
+    console.print()
 
     batch_start_time = datetime.now()
 
-    # Initialize client
-    callback_url = config.get('callback_url')
-    client = SunoClient(api_key, callback_url=callback_url if callback_url else None)
-
-    # Get poll settings from config
+    client = SunoClient(api_key, callback_url=config.get('callback_url'))
     poll_interval = config.get('poll_interval', 10)
     max_wait = config.get('max_wait', 600)
 
     completed = 0
     failed = 0
 
-    if parallel:
-        # ===== PARALLEL MODE =====
-        # Start all songs at once, then wait/download all
-        console.print("[dim]Starting all songs in parallel...[/dim]\n")
+    def cancel() -> None:
+        console.print("\n[yellow]Cancelled by user[/yellow]")
+        console.print(f"[dim]Completed: {completed}/{len(jobs)}, Failed: {failed}/{len(jobs)}[/dim]")
+        sys.exit(130)
 
-        tasks = []
+    def process(job: SongJob, task_id: str, progress: Progress) -> bool:
+        progress_task = progress.add_task(f"Waiting for '{job.title}'...", total=None)
+        try:
+            return finish_song(
+                client,
+                job,
+                task_id,
+                filename_format,
+                poll_interval,
+                max_wait,
+                notify=lambda message: progress.update(progress_task, description=message),
+            )
+        finally:
+            progress.remove_task(progress_task)
 
-        # Start all generations
-        for idx, song_def in enumerate(songs, 1):
-            # Helper function to get value with priority: song > yaml defaults > config
-            def get_param(key, config_key=None, fallback=None):
-                """Get parameter with priority: song > yaml defaults > config > fallback"""
-                if key in song_def and song_def[key] is not None:
-                    return song_def[key]
-                if key in yaml_defaults and yaml_defaults[key] is not None:
-                    return yaml_defaults[key]
-                if config_key:
-                    return config.get(config_key, fallback)
-                return fallback
-
-            # Extract song parameters
-            title = song_def.get('title')
-            prompt_param = get_param('prompt')
-            style_param = get_param('style')
-            output_dir = song_def.get('output')
-            model = get_param('model', 'default_model', 'V4_5ALL')
-            gender = get_param('gender', 'default_gender', 'male')
-            instrumental = get_param('instrumental', fallback=False)
-            duration = get_param('duration')
-            cover = get_param('cover')
-            generate_cover = get_param('generate_cover', fallback=False)
-            artist = get_param('artist', 'default_artist', 'Suno AI')
-            album = get_param('album', 'default_album')
-            track = song_def.get('track') or idx
-
-            # Determine output directory
-            if output_dir:
-                output_path = Path(output_dir)
-                if not output_path.is_absolute():
-                    output_path = Path(final_output_base) / output_dir
-            else:
-                if use_subdirectories:
-                    output_path = Path(final_output_base) / f"song_{idx:02d}"
-                else:
-                    output_path = Path(final_output_base)
-
-            # Validate required fields
-            if not title:
-                console.print(f"[red]Error: Song {idx} missing required field 'title'[/red]")
-                sys.exit(1)
-            if not prompt_param:
-                console.print(f"[red]Error: Song {idx} missing 'prompt' field[/red]")
-                sys.exit(1)
-            if not style_param:
-                console.print(f"[red]Error: Song {idx} missing 'style' field[/red]")
-                sys.exit(1)
-
-            # Load content
-            lyrics_text = load_content(prompt_param, f"prompt for song {idx}")
-            style_text = load_content(style_param, f"style for song {idx}")
-
-            # Start generation
-            console.print(f"[cyan]{idx}/{len(songs)}[/cyan] Starting: [bold]{title}[/bold]")
-
-            try:
-                task_id = client.generate_song(
-                    lyrics=lyrics_text,
-                    title=title,
-                    style=style_text,
-                    model=model,
-                    vocal_gender=gender,
-                    instrumental=instrumental,
-                    duration=duration,
-                    custom_mode=True
-                )
-
-                tasks.append({
-                    'task_id': task_id,
-                    'title': title,
-                    'output_path': output_path,
-                    'cover': cover,
-                    'generate_cover': generate_cover,
-                    'artist': artist,
-                    'album': album,
-                    'track': track,
-                })
-
-                console.print(f"  [green]✓[/green] Task ID: {task_id}")
-
-            except SunoAPIError as e:
-                console.print(f"  [red]✗ Failed: {e}[/red]")
-                failed += 1
-                continue
-
-        if not tasks:
-            console.print("[red]No songs were started successfully[/red]")
-            sys.exit(1)
-
-        console.print(f"\n[green]✓[/green] Started {len(tasks)} generation(s)")
-        console.print("[dim]Waiting for all songs to complete...[/dim]\n")
-
-        # Wait for all completions and download
-        with Progress(
+    def new_progress() -> Progress:
+        return Progress(
             SpinnerColumn(),
             TextColumn("[progress.description]{task.description}"),
-            console=console
-        ) as progress:
-            for task_info in tasks:
-                progress_task = progress.add_task("", total=None)
+            console=console,
+            transient=True,
+        )
 
-                comp, fail = process_song_download(
-                    client=client,
-                    task_id=task_info['task_id'],
-                    title=task_info['title'],
-                    output_path=task_info['output_path'],
-                    cover=task_info['cover'],
-                    generate_cover=task_info['generate_cover'],
-                    artist=task_info['artist'],
-                    album=task_info['album'],
-                    track=task_info['track'],
-                    filename_format=filename_format,
-                    poll_interval=poll_interval,
-                    max_wait=max_wait,
-                    progress_task=progress_task,
-                    progress_obj=progress
-                )
-                completed += comp
-                failed += fail
+    try:
+        if parallel:
+            # Start all songs at once, then wait for and download each of them
+            console.print("[dim]Starting all songs in parallel...[/dim]\n")
 
-    else:
-        # ===== SEQUENTIAL MODE =====
-        # Process each song completely before starting the next
-        console.print("[dim]Processing songs sequentially...[/dim]\n")
+            started = []
+            for job in jobs:
+                console.print(f"[cyan]{job.idx}/{len(jobs)}[/cyan] Starting: [bold]{job.title}[/bold]")
+                try:
+                    task_id = start_song(client, job)
+                    started.append((job, task_id))
+                    console.print(f"  [green]✓[/green] Task ID: {task_id}")
+                except SunoAPIError as e:
+                    console.print(f"  [red]✗ Failed: {e}[/red]")
+                    failed += 1
 
-        # Track if user selected "All" mode
-        interactive_all_mode = False
+            if not started:
+                console.print("[red]No songs were started successfully[/red]")
+                sys.exit(1)
 
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            console=console
-        ) as progress:
-            for idx, song_def in enumerate(songs, 1):
-                # Helper function to get value with priority: song > yaml defaults > config
-                def get_param(key, config_key=None, fallback=None):
-                    """Get parameter with priority: song > yaml defaults > config > fallback"""
-                    if key in song_def and song_def[key] is not None:
-                        return song_def[key]
-                    if key in yaml_defaults and yaml_defaults[key] is not None:
-                        return yaml_defaults[key]
-                    if config_key:
-                        return config.get(config_key, fallback)
-                    return fallback
+            console.print(f"\n[green]✓[/green] Started {len(started)} generation(s)")
+            console.print("[dim]Waiting for all songs to complete...[/dim]\n")
 
-                # Extract song parameters
-                title = song_def.get('title')
-                prompt_param = get_param('prompt')
-                style_param = get_param('style')
-                output_dir = song_def.get('output')
-                model = get_param('model', 'default_model', 'V4_5ALL')
-                gender = get_param('gender', 'default_gender', 'male')
-                instrumental = get_param('instrumental', fallback=False)
-                duration = get_param('duration')
-                cover = get_param('cover')
-                generate_cover = get_param('generate_cover', fallback=False)
-                artist = get_param('artist', 'default_artist', 'Suno AI')
-                album = get_param('album', 'default_album')
-                track = song_def.get('track') or idx
-
-                # Determine output directory
-                if output_dir:
-                    output_path = Path(output_dir)
-                    if not output_path.is_absolute():
-                        output_path = Path(final_output_base) / output_dir
-                else:
-                    if use_subdirectories:
-                        output_path = Path(final_output_base) / f"song_{idx:02d}"
+            with new_progress() as progress:
+                for job, task_id in started:
+                    if process(job, task_id, progress):
+                        completed += 1
                     else:
-                        output_path = Path(final_output_base)
+                        failed += 1
 
-                # Validate required fields
-                if not title:
-                    console.print(f"[red]Error: Song {idx} missing required field 'title'[/red]")
-                    sys.exit(1)
-                if not prompt_param:
-                    console.print(f"[red]Error: Song {idx} missing 'prompt' field[/red]")
-                    sys.exit(1)
-                if not style_param:
-                    console.print(f"[red]Error: Song {idx} missing 'style' field[/red]")
-                    sys.exit(1)
+        else:
+            # Process each song completely before starting the next
+            console.print("[dim]Processing songs sequentially...[/dim]\n")
 
-                # Load content
-                lyrics_text = load_content(prompt_param, f"prompt for song {idx}")
-                style_text = load_content(style_param, f"style for song {idx}")
-
-                # Start generation
-                console.print(f"[cyan]{idx}/{len(songs)}[/cyan] Starting: [bold]{title}[/bold]")
+            for job in jobs:
+                is_last = job.idx == len(jobs)
+                console.print(f"[cyan]{job.idx}/{len(jobs)}[/cyan] Starting: [bold]{job.title}[/bold]")
 
                 try:
-                    progress_task = progress.add_task(f"Starting '{title}'...", total=None)
-
-                    task_id = client.generate_song(
-                        lyrics=lyrics_text,
-                        title=title,
-                        style=style_text,
-                        model=model,
-                        vocal_gender=gender,
-                        instrumental=instrumental,
-                        duration=duration,
-                        custom_mode=True
-                    )
-
-                    console.print(f"  [green]✓[/green] Task ID: {task_id}")
-
-                    # Immediately wait and download this song
-                    comp, fail = process_song_download(
-                        client=client,
-                        task_id=task_id,
-                        title=title,
-                        output_path=output_path,
-                        cover=cover,
-                        generate_cover=generate_cover,
-                        artist=artist,
-                        album=album,
-                        track=track,
-                        filename_format=filename_format,
-                        poll_interval=poll_interval,
-                        max_wait=max_wait,
-                        progress_task=progress_task,
-                        progress_obj=progress
-                    )
-                    completed += comp
-                    failed += fail
-
-                    # Interactive mode: Ask user if they want to continue
-                    if interactive and not interactive_all_mode and idx < len(songs):
-                        console.print()  # Empty line for spacing
-                        try:
-                            response = click.prompt(
-                                "Continue?",
-                                type=click.Choice(['Y', 'n', 'A'], case_sensitive=False),
-                                default='Y',
-                                show_choices=True,
-                                show_default=False
-                            ).upper()
-
-                            if response == 'N':
-                                console.print("[yellow]Stopping batch processing[/yellow]")
-                                break  # Exit the loop
-                            elif response == 'A':
-                                console.print("[dim]Continuing with all remaining songs...[/dim]")
-                                interactive_all_mode = True
-                            # Y is default, just continue
-                        except (KeyboardInterrupt, click.Abort):
-                            console.print("\n[yellow]Cancelled by user[/yellow]")
-                            console.print(f"[dim]Completed: {completed}/{len(songs)}, Failed: {failed}/{len(songs)}[/dim]")
-                            sys.exit(130)
-                        console.print()  # Empty line for spacing
-
-                    # Delay before next song (if configured)
-                    if idx < len(songs) and delay > 0:
-                        console.print(f"  [dim]Waiting {delay}s before next song...[/dim]")
-                        time_module.sleep(delay)
-
+                    task_id = start_song(client, job)
                 except SunoAPIError as e:
                     console.print(f"  [red]✗ Failed to start: {e}[/red]")
                     failed += 1
+                    question = "Continue despite error?"
+                else:
+                    console.print(f"  [green]✓[/green] Task ID: {task_id}")
+                    with new_progress() as progress:
+                        succeeded = process(job, task_id, progress)
+                    if succeeded:
+                        completed += 1
+                    else:
+                        failed += 1
+                    question = "Continue?"
 
-                    # Also ask in interactive mode after failures
-                    if interactive and not interactive_all_mode and idx < len(songs):
-                        console.print()
-                        try:
-                            response = click.prompt(
-                                "Continue despite error?",
-                                type=click.Choice(['Y', 'n', 'A'], case_sensitive=False),
-                                default='Y',
-                                show_choices=True,
-                                show_default=False
-                            ).upper()
+                if is_last:
+                    break
 
-                            if response == 'N':
-                                console.print("[yellow]Stopping batch processing[/yellow]")
-                                break
-                            elif response == 'A':
-                                console.print("[dim]Continuing with all remaining songs...[/dim]")
-                                interactive_all_mode = True
-                        except (KeyboardInterrupt, click.Abort):
-                            console.print("\n[yellow]Cancelled by user[/yellow]")
-                            console.print(f"[dim]Completed: {completed}/{len(songs)}, Failed: {failed}/{len(songs)}[/dim]")
-                            sys.exit(130)
-                        console.print()
+                if interactive:
+                    try:
+                        answer = ask_continue(question)
+                    except click.Abort:
+                        cancel()
+                    if answer == 'N':
+                        console.print("[yellow]Stopping batch processing[/yellow]")
+                        break
+                    if answer == 'A':
+                        console.print("[dim]Continuing with all remaining songs...[/dim]")
+                        interactive = False
 
-                    continue
+                if delay > 0:
+                    console.print(f"  [dim]Waiting {delay}s before next song...[/dim]")
+                    time.sleep(delay)
 
-                except KeyboardInterrupt:
-                    console.print("\n[yellow]Cancelled by user[/yellow]")
-                    console.print(f"[dim]Completed: {completed}/{len(songs)}, Failed: {failed}/{len(songs)}[/dim]")
-                    sys.exit(130)
+    except KeyboardInterrupt:
+        cancel()
 
-    # Summary
     batch_duration = (datetime.now() - batch_start_time).total_seconds()
-    console.print(f"\n[bold green]Batch Complete![/bold green]")
-    console.print(f"[green]✓[/green] Completed: {completed}/{len(songs)}")
+    console.print("\n[bold green]Batch Complete![/bold green]")
+    console.print(f"[green]✓[/green] Completed: {completed}/{len(jobs)}")
     if failed > 0:
-        console.print(f"[red]✗[/red] Failed: {failed}/{len(songs)}")
+        console.print(f"[red]✗[/red] Failed: {failed}/{len(jobs)}")
     console.print(f"[dim]Total time: {batch_duration:.1f}s[/dim]")
 
 
@@ -1238,7 +1015,7 @@ def init_config(path: Optional[str]):
 
         Config.create_default_config(config_path)
         console.print(f"[green]✓[/green] Created config file: {config_path}")
-        console.print(f"\n[dim]Edit the file to customize your settings[/dim]")
+        console.print("\n[dim]Edit the file to customize your settings[/dim]")
 
     except Exception as e:
         console.print(f"[red]Error creating config: {e}[/red]")
@@ -1258,19 +1035,8 @@ def status(ctx, task_id: str, api_key: Optional[str]):
     Example:
         suno status abc123def456
     """
-    # Get config
     config = ctx.obj.get('config', Config())
-
-    # Apply config defaults
-    if not api_key:
-        api_key = config.get('api_key') or os.getenv('SUNO_API_KEY')
-
-    if not api_key:
-        console.print("[red]Error: SUNO_API_KEY not found[/red]")
-        console.print("Set it in config file, environment variable, or use --api-key option")
-        sys.exit(1)
-
-    client = SunoClient(api_key)
+    client = SunoClient(require_api_key(config, api_key))
 
     try:
         result = client.get_status(task_id)
@@ -1292,7 +1058,7 @@ def status(ctx, task_id: str, api_key: Optional[str]):
             console.print(f"\n[red]✗ Generation failed: {error}[/red]")
 
         # Show raw data if verbose
-        console.print(f"\n[dim]Raw response:[/dim]")
+        console.print("\n[dim]Raw response:[/dim]")
         console.print(json.dumps(result, indent=2))
 
     except SunoAPIError as e:
