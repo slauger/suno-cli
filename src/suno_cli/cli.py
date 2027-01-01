@@ -76,6 +76,9 @@ def _fill_placeholders(
     filename = filename.replace("{title}", sanitize(title))
     filename = filename.replace("{artist}", sanitize(artist))
     filename = filename.replace("{track}", track_str)
+    if not track_str:
+        # Without a track number the format would start with its separator
+        filename = filename.lstrip(' -_.')
     return filename
 
 
