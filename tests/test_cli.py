@@ -292,3 +292,22 @@ def test_unresolved_placeholder_is_not_an_api_key(fake_client, tmp_path, monkeyp
     result = run("--config", config, "credits")
     assert result.exit_code == 1
     assert "SUNO_API_KEY not found" in result.output
+
+
+def test_batch_from_url(fake_client, tmp_path, monkeypatch):
+    class Response:
+        text = BATCH
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(cli_module.requests, "get", lambda url, timeout: Response())
+    result = run("batch", "https://example.com/album.yaml", "-o", tmp_path / "out")
+    assert result.exit_code == 0, result.output
+    assert "Completed: 2/3" in result.output
+
+
+def test_batch_missing_file(fake_client, tmp_path):
+    result = run("batch", tmp_path / "missing.yaml", "-o", tmp_path / "out")
+    assert result.exit_code == 2
+    assert "does not exist" in result.output

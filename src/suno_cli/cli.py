@@ -807,7 +807,7 @@ def ask_continue(question: str) -> str:
 
 
 @cli.command()
-@click.argument('batch_file', type=click.Path(exists=True))
+@click.argument('batch_file')
 @click.option('--output-base', '-o', type=click.Path(), help='Base output directory (flat export, use YAML use_subdirectories: true for subdirs)')
 @click.option('--parallel', '-p', is_flag=True, help='Generate songs in parallel (starts all at once)')
 @click.option('--interactive', '-i', is_flag=True, help='Ask before processing each song (sequential mode only)')
@@ -819,7 +819,7 @@ def batch(ctx, batch_file: str, output_base: str | None, parallel: bool, interac
     """
     Generate multiple songs from a YAML batch file
 
-    BATCH_FILE: Path to YAML file containing song definitions
+    BATCH_FILE: Path or URL to YAML file containing song definitions
 
     Example YAML format:
         # Global settings
@@ -878,11 +878,17 @@ def batch(ctx, batch_file: str, output_base: str | None, parallel: bool, interac
 
         # Parallel generation
         suno batch songs.yaml --parallel
+
+        # From URL
+        suno batch https://example.com/album.yaml
     """
     config = ctx.obj.get('config', Config())
 
     api_key = require_api_key(config, api_key)
     filename_format = filename_format or config.get('filename_format', DEFAULT_FILENAME_FORMAT)
+
+    if not batch_file.startswith(('http://', 'https://')) and not Path(batch_file).is_file():
+        raise click.BadParameter(f"File '{batch_file}' does not exist", param_hint='BATCH_FILE')
 
     try:
         yaml_content = load_content(batch_file, "batch YAML")
