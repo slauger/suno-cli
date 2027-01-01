@@ -2,6 +2,7 @@
 Suno API Client for sunoapi.org
 """
 
+import os
 import time
 from typing import Dict, List, Optional, Tuple
 import requests
@@ -416,7 +417,7 @@ class SunoClient:
 
     def download_audio(self, url: str, output_path: str) -> None:
         """
-        Download audio file from URL
+        Download an audio or image file from URL
 
         Args:
             url: Audio file URL
@@ -425,16 +426,23 @@ class SunoClient:
         Raises:
             SunoAPIError: If download fails
         """
+        # Download to a temporary file, so an aborted download leaves no broken file
+        part_path = f"{output_path}.part"
         try:
             response = requests.get(url, timeout=60, stream=True)
             response.raise_for_status()
 
-            with open(output_path, 'wb') as f:
+            with open(part_path, 'wb') as f:
                 for chunk in response.iter_content(chunk_size=8192):
                     f.write(chunk)
 
+            os.replace(part_path, output_path)
+
         except requests.exceptions.RequestException as e:
-            raise SunoAPIError(f"Failed to download audio: {e}")
+            raise SunoAPIError(f"Failed to download {url}: {e}")
+        finally:
+            if os.path.exists(part_path):
+                os.remove(part_path)
 
     def generate_cover(self, music_task_id: str) -> str:
         """
