@@ -2,7 +2,13 @@
 suno-cli: CLI tool for generating songs with Suno AI
 """
 
-__version__ = "0.2.0"
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    __version__ = version("suno-cli")
+except PackageNotFoundError:  # Running from a source tree that is not installed
+    __version__ = "0.0.0"
+
 __author__ = "Simon Lauger"
 
 from .api import SunoClient
