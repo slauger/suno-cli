@@ -32,6 +32,9 @@ STREAM_URL_FIELDS = (
 )
 
 
+VOCAL_GENDERS = {'male': 'm', 'm': 'm', 'female': 'f', 'f': 'f'}
+
+
 def extract_audio_urls(suno_data: List[Dict]) -> Tuple[List[str], bool]:
     """
     Pick one audio URL per variant, preferring the final file over the stream
@@ -132,7 +135,7 @@ class SunoClient:
         title: Optional[str] = None,
         style: Optional[str] = None,
         model: str = "V4_5ALL",
-        vocal_gender: str = "male",
+        vocal_gender: Optional[str] = None,
         instrumental: bool = False,
         duration: Optional[int] = None,
         custom_mode: bool = True,
@@ -145,7 +148,8 @@ class SunoClient:
             title: Song title (max 80 chars) - required if custom_mode=True
             style: Style/genre description - required if custom_mode=True
             model: AI model (V5, V4_5PLUS, V4_5ALL, V4_5, V4)
-            vocal_gender: Vocal gender (male/female)
+            vocal_gender: Vocal gender (male/female), only used in custom mode.
+                The API treats it as a preference, not a guarantee.
             instrumental: Generate instrumental only (no vocals)
             duration: Desired song length in seconds (experimental, optional)
             custom_mode: Use custom mode (True) or simple mode (False)
@@ -189,7 +193,6 @@ class SunoClient:
             "prompt": lyrics,
             "model": model,
             "callBackUrl": self.callback_url,
-            "vocalGender": vocal_gender
         }
 
         # Custom mode requires title and style
@@ -198,6 +201,14 @@ class SunoClient:
                 raise SunoAPIError("Custom mode requires both title and style")
             payload["title"] = title
             payload["style"] = style
+
+            if vocal_gender and not instrumental:
+                gender = VOCAL_GENDERS.get(str(vocal_gender).lower())
+                if not gender:
+                    raise SunoAPIError(
+                        f"Invalid vocal gender '{vocal_gender}' (use male or female)"
+                    )
+                payload["vocalGender"] = gender
         else:
             # Simple mode - title and style should be empty
             payload["title"] = ""
