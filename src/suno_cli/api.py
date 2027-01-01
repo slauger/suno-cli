@@ -315,6 +315,19 @@ class SunoClient:
             raise SunoAPIError(f"No taskId in response: {result}")
         return task_id
 
+    def get_credits(self) -> float:
+        """
+        Get the remaining credits of the account
+
+        Raises:
+            SunoAPIError: If the request fails
+        """
+        result = self._request('GET', f"{self.BASE_URL}/generate/credit", "get credits")
+        credits = result.get('data')
+        if not isinstance(credits, (int, float)):
+            raise SunoAPIError(f"No credits in response: {result}")
+        return credits
+
     def get_status(self, task_id: str) -> Dict:
         """
         Get generation status for a task

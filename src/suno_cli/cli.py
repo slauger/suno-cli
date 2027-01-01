@@ -1115,5 +1115,25 @@ def status(ctx, task_id: str, api_key: Optional[str]):
         sys.exit(1)
 
 
+@cli.command()
+@click.option('--api-key', envvar='SUNO_API_KEY', help='Suno API key')
+@click.pass_context
+def credits(ctx, api_key: Optional[str]):
+    """
+    Show the remaining API credits
+
+    Example:
+        suno credits
+    """
+    config = ctx.obj.get('config', Config())
+    client = SunoClient(require_api_key(config, api_key))
+
+    try:
+        console.print(f"[bold]Remaining credits:[/bold] {client.get_credits():g}")
+    except SunoAPIError as e:
+        console.print(f"[red]Error: {e}[/red]")
+        sys.exit(1)
+
+
 if __name__ == '__main__':
     cli()
