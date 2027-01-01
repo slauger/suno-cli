@@ -19,6 +19,7 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from .api import SunoClient, SunoAPIError
+from .api import DEFAULT_MODEL, DEPRECATED_MODELS, MODELS
 from .api import extract_audio_urls, is_stream_url, task_error
 from .tags import set_id3_tags, extract_tags_from_metadata, TaggingError
 from .config import Config, ConfigError
@@ -26,7 +27,6 @@ from .config import Config, ConfigError
 console = Console()
 
 DEFAULT_FILENAME_FORMAT = "{track} - {artist} - {title} ({variant}).mp3"
-MODELS = ['V5', 'V4_5PLUS', 'V4_5ALL', 'V4_5', 'V4']
 GENDERS = ['male', 'female']
 FILENAME_FORMAT_HELP = (
     f'Filename format (default: "{DEFAULT_FILENAME_FORMAT}"). '
@@ -42,6 +42,15 @@ def warn_if_stream(audio_urls: List[str]) -> None:
             "[yellow]Warning: final audio files are not ready yet, downloading the live "
             "stream instead. Stream files lack proper headers and may not play everywhere. "
             "Run 'suno download <task-id>' again later for the final files.[/yellow]"
+        )
+
+
+def warn_if_deprecated(model: str) -> None:
+    """Warn if the API only keeps the model for backward compatibility"""
+    if str(model).upper() in DEPRECATED_MODELS:
+        console.print(
+            f"[yellow]Warning: model {model} is deprecated by the API, "
+            f"consider switching to {DEFAULT_MODEL}[/yellow]"
         )
 
 
@@ -324,7 +333,7 @@ def cli(ctx, config):
 @click.option('--output', '-o', type=click.Path(), help='Output directory')
 @click.option('--model', '-m',
               type=click.Choice(MODELS, case_sensitive=False),
-              help='AI model (default: from config or V4_5ALL)')
+              help=f'AI model (default: from config or {DEFAULT_MODEL})')
 @click.option('--instrumental', is_flag=True, help='Generate instrumental only (no vocals)')
 @click.option('--gender', '-g',
               type=click.Choice(GENDERS, case_sensitive=False),
@@ -402,7 +411,8 @@ def generate(
     api_key = require_api_key(config, api_key)
     output_path = require_output_dir(config, output)
 
-    model = model or config.get('default_model', 'V4_5ALL')
+    model = model or config.get('default_model', DEFAULT_MODEL)
+    warn_if_deprecated(model)
     gender = gender or config.get('default_gender', 'male')
     artist = artist or config.get('default_artist', 'Suno AI')
     album = album or config.get('default_album')
@@ -649,7 +659,7 @@ def build_song_job(
         prompt=load_content(prompt_param, f"prompt for song {idx}"),
         style=load_content(style_param, f"style for song {idx}"),
         output_path=output_path,
-        model=get_param('model', 'default_model', 'V4_5ALL'),
+        model=get_param('model', 'default_model', DEFAULT_MODEL),
         gender=get_param('gender', 'default_gender', 'male'),
         instrumental=get_param('instrumental', fallback=False),
         duration=get_param('duration'),
@@ -771,7 +781,7 @@ def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, inte
         defaults:
           prompt: ./default-lyrics.txt   # Default prompt for all songs (optional)
           style: "pop rock, energetic"   # Default style for all songs (optional)
-          model: V4_5ALL
+          model: V6
           gender: male
           artist: "My Band"
           album: "My Album"
@@ -791,7 +801,7 @@ def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, inte
             prompt: "Verse 1: Walking..."
             style: path/to/style2.txt
             track: 2
-            model: V5                    # Override default model
+            model: V6_1                  # Override default model
             gender: female               # Override default gender
 
     Priority for all parameters:
@@ -865,6 +875,9 @@ def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, inte
         build_song_job(idx, song_def, yaml_defaults, config, final_output_base, use_subdirectories)
         for idx, song_def in enumerate(songs, 1)
     ]
+
+    for model in sorted({job.model for job in jobs}):
+        warn_if_deprecated(model)
 
     console.print()
 

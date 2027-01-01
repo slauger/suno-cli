@@ -32,6 +32,13 @@ STREAM_URL_FIELDS = (
 )
 
 
+# Models accepted by the API. Everything before the V6 series is deprecated
+# and only kept by the API for backward compatibility.
+CURRENT_MODELS = ('V6', 'V6_WILD', 'V6_MINI', 'V6_1', 'V6_1_WILD')
+DEPRECATED_MODELS = ('V5_5', 'V5', 'V4_5PLUS', 'V4_5ALL', 'V4_5', 'V4')
+MODELS = CURRENT_MODELS + DEPRECATED_MODELS
+DEFAULT_MODEL = 'V6'
+
 VOCAL_GENDERS = {'male': 'm', 'm': 'm', 'female': 'f', 'f': 'f'}
 
 
@@ -134,7 +141,7 @@ class SunoClient:
         lyrics: str,
         title: Optional[str] = None,
         style: Optional[str] = None,
-        model: str = "V4_5ALL",
+        model: str = DEFAULT_MODEL,
         vocal_gender: Optional[str] = None,
         instrumental: bool = False,
         duration: Optional[int] = None,
@@ -147,7 +154,7 @@ class SunoClient:
             lyrics: Song lyrics/prompt content
             title: Song title (max 80 chars) - required if custom_mode=True
             style: Style/genre description - required if custom_mode=True
-            model: AI model (V5, V4_5PLUS, V4_5ALL, V4_5, V4)
+            model: AI model, see MODELS
             vocal_gender: Vocal gender (male/female), only used in custom mode.
                 The API treats it as a preference, not a guarantee.
             instrumental: Generate instrumental only (no vocals)
@@ -162,6 +169,8 @@ class SunoClient:
         """
         # Validate input limits based on model
         model_upper = model.upper()
+        if model_upper not in MODELS:
+            raise SunoAPIError(f"Unknown model '{model}' (available: {', '.join(MODELS)})")
 
         # Prompt length limits
         prompt_limit = 3000 if model_upper == "V4" else 5000
@@ -191,7 +200,7 @@ class SunoClient:
             "customMode": custom_mode,
             "instrumental": instrumental,
             "prompt": lyrics,
-            "model": model,
+            "model": model_upper,
             "callBackUrl": self.callback_url,
         }
 
