@@ -207,7 +207,8 @@ def load_content(source: str, content_type: str = "content") -> str:
 def require_api_key(config: Config, api_key: str | None) -> str:
     """Resolve the API key (CLI/env > config file) or exit with an error"""
     api_key = api_key or config.get('api_key') or os.getenv('SUNO_API_KEY')
-    if not api_key:
+    # An unresolved ${VAR} placeholder from the config file is not a key
+    if not api_key or str(api_key).startswith('${'):
         console.print("[red]Error: SUNO_API_KEY not found[/red]")
         console.print("Set it in config file, environment variable, or use --api-key option")
         sys.exit(1)
