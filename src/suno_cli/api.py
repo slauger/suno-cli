@@ -15,6 +15,13 @@ class SunoAPIError(Exception):
 # Task states reported by the API
 COMPLETED_STATES = ('SUCCESS',)
 PARTIAL_STATES = ('TEXT_SUCCESS', 'FIRST_SUCCESS')
+FAILED_STATES = (
+    'CREATE_TASK_FAILED',
+    'GENERATE_AUDIO_FAILED',
+    'CALLBACK_EXCEPTION',
+    'SENSITIVE_WORD_ERROR',
+    'FAILED',
+)
 
 FINAL_URL_FIELDS = ('audioUrl', 'sourceAudioUrl', 'audio_url', 'source_audio_url')
 STREAM_URL_FIELDS = (
@@ -50,6 +57,20 @@ def extract_audio_urls(suno_data: List[Dict]) -> Tuple[List[str], bool]:
     return audio_urls, is_final and bool(audio_urls)
 
 
+def task_error(data: Dict) -> Optional[str]:
+    """
+    Return the error message of a failed task, or None if it has not failed
+
+    Args:
+        data: The 'data' object of a status response
+    """
+    state = data.get('status')
+    if state not in FAILED_STATES:
+        return None
+    message = data.get('errorMessage') or data.get('error')
+    return f"{state}: {message}" if message else state
+
+
 def is_stream_url(url: str) -> bool:
     """Return True if the URL points to the live stream instead of the final file"""
     return '/stream/' in url or 'audiostream.' in url
@@ -76,6 +97,28 @@ class SunoClient:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}"
         })
+
+    def _request(self, method: str, url: str, action: str, **kwargs) -> Dict:
+        """
+        Send an API request and return the decoded response
+
+        The API reports most errors with HTTP 200 and an error code in the body.
+
+        Raises:
+            SunoAPIError: If the request fails or the API reports an error
+        """
+        try:
+            response = self.session.request(method, url, timeout=30, **kwargs)
+            response.raise_for_status()
+            result = response.json()
+        except (requests.exceptions.RequestException, ValueError) as e:
+            raise SunoAPIError(f"Failed to {action}: {e}")
+
+        code = result.get('code')
+        if code is not None and code != 200:
+            raise SunoAPIError(f"Failed to {action}: {result.get('msg') or 'API error'} (code {code})")
+
+        return result
 
     def generate_song(
         self,
@@ -158,25 +201,16 @@ class SunoClient:
         if duration is not None:
             payload["duration"] = duration
 
-        try:
-            response = self.session.post(
-                f"{self.BASE_URL}/generate",
-                json=payload,
-                timeout=30
-            )
-            response.raise_for_status()
-            result = response.json()
+        result = self._request('POST', f"{self.BASE_URL}/generate", "generate song", json=payload)
+        return self._task_id(result)
 
-            # Handle nested response structure
-            task_id = result.get('taskId') or result.get('data', {}).get('taskId')
-
-            if not task_id:
-                raise SunoAPIError(f"No taskId in response: {result}")
-
-            return task_id
-
-        except requests.exceptions.RequestException as e:
-            raise SunoAPIError(f"Failed to generate song: {e}")
+    @staticmethod
+    def _task_id(result: Dict) -> str:
+        """Read the task ID from a response that started a task"""
+        task_id = result.get('taskId') or (result.get('data') or {}).get('taskId')
+        if not task_id:
+            raise SunoAPIError(f"No taskId in response: {result}")
+        return task_id
 
     def get_status(self, task_id: str) -> Dict:
         """
@@ -191,17 +225,12 @@ class SunoClient:
         Raises:
             SunoAPIError: If status check fails
         """
-        try:
-            response = self.session.get(
-                f"{self.BASE_URL}/generate/record-info",
-                params={"taskId": task_id},
-                timeout=30
-            )
-            response.raise_for_status()
-            return response.json()
-
-        except requests.exceptions.RequestException as e:
-            raise SunoAPIError(f"Failed to get status: {e}")
+        return self._request(
+            'GET',
+            f"{self.BASE_URL}/generate/record-info",
+            "get status",
+            params={"taskId": task_id},
+        )
 
     def wait_for_completion(
         self,
@@ -232,7 +261,7 @@ class SunoClient:
             elapsed = time.time() - start_time
 
             status = self.get_status(task_id)
-            data = status.get('data', {})
+            data = status.get('data') or {}
             state = data.get('status', 'PENDING')
 
             response_data = data.get('response') or {}
@@ -244,7 +273,9 @@ class SunoClient:
             # TEXT_SUCCESS and FIRST_SUCCESS only mean that the live stream has
             # started. The stream is a headerless MP3 that many players reject,
             # so keep polling until every variant has its final file.
-            if state in COMPLETED_STATES + PARTIAL_STATES:
+            # A failed callback does not affect the audio, so CALLBACK_EXCEPTION
+            # only counts as a failure if the final files are missing as well.
+            if state in COMPLETED_STATES + PARTIAL_STATES + ('CALLBACK_EXCEPTION',):
                 audio_urls, is_final = extract_audio_urls(suno_data)
                 if is_final:
                     return audio_urls, data
@@ -255,9 +286,9 @@ class SunoClient:
                         f"No valid audio URLs found in response. sunoData: {suno_data}"
                     )
 
-            if state == 'FAILED':
-                error_msg = data.get('error', 'Unknown error')
-                raise SunoAPIError(f"Generation failed: {error_msg}")
+            error = task_error(data)
+            if error:
+                raise SunoAPIError(f"Generation failed: {error}")
 
             if elapsed > max_wait:
                 if stream_fallback:
@@ -309,25 +340,8 @@ class SunoClient:
             "callBackUrl": self.callback_url
         }
 
-        try:
-            response = self.session.post(
-                self.COVER_ENDPOINT,
-                json=payload,
-                timeout=30
-            )
-            response.raise_for_status()
-            result = response.json()
-
-            # Handle nested response structure
-            task_id = result.get('taskId') or result.get('data', {}).get('taskId')
-
-            if not task_id:
-                raise SunoAPIError(f"No taskId in cover response: {result}")
-
-            return task_id
-
-        except requests.exceptions.RequestException as e:
-            raise SunoAPIError(f"Failed to generate cover: {e}")
+        result = self._request('POST', self.COVER_ENDPOINT, "generate cover", json=payload)
+        return self._task_id(result)
 
     def get_cover_urls(self, cover_task_id: str) -> Tuple[List[str], Dict]:
         """

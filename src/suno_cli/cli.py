@@ -19,7 +19,7 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from .api import SunoClient, SunoAPIError
-from .api import extract_audio_urls, is_stream_url
+from .api import extract_audio_urls, is_stream_url, task_error
 from .tags import set_id3_tags, extract_tags_from_metadata, TaggingError
 from .config import Config, ConfigError
 
@@ -540,25 +540,19 @@ def download(ctx, task_id: str, output: Optional[str], filename_format: Optional
         ) as progress:
             task = progress.add_task("Checking task status...", total=None)
 
-            status = client.get_status(task_id)
-            data = status.get('data', {})
+            data = client.get_status(task_id).get('data')
+            if not data:
+                raise SunoAPIError(f"Task {task_id} not found")
+
             state = data.get('status', 'UNKNOWN')
+            if state == 'PENDING':
+                raise SunoAPIError("Task is still generating. Wait for it to complete first.")
 
-            # Accept both SUCCESS and TEXT_SUCCESS as valid completion states
-            if state not in ('SUCCESS', 'TEXT_SUCCESS'):
-                console.print(f"[yellow]Warning: Task status is '{state}'[/yellow]")
-                if state == 'PENDING':
-                    console.print("Task is still generating. Wait for it to complete first.")
-                    sys.exit(1)
-
-            response_data = data.get('response', {})
-            suno_data = response_data.get('sunoData', [])
-
-            if not suno_data:
-                console.print("[red]Error: No audio data found for this task[/red]")
-                sys.exit(1)
-
+            suno_data = (data.get('response') or {}).get('sunoData') or []
             audio_urls, _ = extract_audio_urls(suno_data)
+
+            if not audio_urls:
+                raise SunoAPIError(task_error(data) or "No audio data found for this task")
             warn_if_stream(audio_urls)
 
             console.print(f"[green]✓[/green] Found {len(audio_urls)} audio file(s)")
@@ -1041,22 +1035,23 @@ def status(ctx, task_id: str, api_key: Optional[str]):
 
     try:
         result = client.get_status(task_id)
-        data = result.get('data', {})
+        data = result.get('data')
+        if not data:
+            raise SunoAPIError(f"Task {task_id} not found")
         state = data.get('status', 'UNKNOWN')
+        error = task_error(data)
 
         console.print(f"\n[bold]Task ID:[/bold] {task_id}")
         console.print(f"[bold]Status:[/bold] {state}")
 
         if state == 'SUCCESS':
-            response_data = data.get('response', {})
-            suno_data = response_data.get('sunoData', [])
+            suno_data = (data.get('response') or {}).get('sunoData') or []
             console.print(f"[bold]Variants:[/bold] {len(suno_data)}")
             console.print("\n[green]✓ Generation complete![/green] Use 'suno download' to get the files.")
-        elif state == 'PENDING':
-            console.print("\n[yellow]⏳ Still generating... Check again in a few minutes.[/yellow]")
-        elif state == 'FAILED':
-            error = data.get('error', 'Unknown error')
+        elif error:
             console.print(f"\n[red]✗ Generation failed: {error}[/red]")
+        else:
+            console.print("\n[yellow]⏳ Still generating... Check again in a few minutes.[/yellow]")
 
         # Show raw data if verbose
         console.print("\n[dim]Raw response:[/dim]")
