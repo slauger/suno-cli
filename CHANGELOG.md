@@ -6,7 +6,7 @@
 
 - The default model is now `V6`. `V5` and older are deprecated by the API and
   print a warning. Existing config files keep their `default_model`.
-- Python 3.10 or newer is required.
+- Python 3.11 or newer is required.
 - Batch files are validated completely before the first song is started.
 - Files without a track number no longer start with ` - `.
 
