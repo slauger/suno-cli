@@ -251,11 +251,12 @@ def save_variants(
         List of downloaded files
     """
     notify = notify or (lambda message: None)
-    tag_info = extract_tags_from_metadata(metadata)
-    song_title = tag_info.get('title') or title
     files = []
 
     for idx, url in enumerate(audio_urls, 1):
+        tag_info = extract_tags_from_metadata(metadata, index=idx - 1)
+        song_title = tag_info.get('title') or title
+
         notify(f"Downloading variant {idx}/{len(audio_urls)}...")
 
         # Priority: explicit track > auto-numbering (if multiple variants) > None

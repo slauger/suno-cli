@@ -128,40 +128,39 @@ def set_id3_tags(
         raise TaggingError(f"Failed to set ID3 tags: {e}")
 
 
-def extract_tags_from_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
+def extract_tags_from_metadata(metadata: Dict[str, Any], index: int = 0) -> Dict[str, Any]:
     """
     Extract tag information from Suno API metadata
 
     Args:
-        metadata: Metadata dict from API response
+        metadata: Task data from the API, either the full status response
+            or its 'data' object
+        index: Variant to read the tags from
 
     Returns:
-        Dict with tag information (title, genre, cover_url, etc.)
+        Dict with tag information (title, genre, cover_url, duration)
     """
+    data = metadata.get('data') or metadata
+    response = data.get('response') or {}
+    suno_data = response.get('sunoData') or []
+
+    if not suno_data:
+        return {}
+
+    track_data = suno_data[index] if index < len(suno_data) else suno_data[0]
+
+    # The API has used both camelCase and snake_case for these fields
+    fields = {
+        'title': ('title',),
+        'genre': ('tags',),
+        'cover_url': ('imageUrl', 'image_url', 'sourceImageUrl', 'source_image_url'),
+        'duration': ('duration',),
+    }
+
     tags = {}
-
-    # Extract from response.sunoData[0] if available
-    data = metadata.get('data', {})
-    response = data.get('response', {})
-    suno_data = response.get('sunoData', [])
-
-    if suno_data and len(suno_data) > 0:
-        track_data = suno_data[0]
-
-        # Title
-        if 'title' in track_data:
-            tags['title'] = track_data['title']
-
-        # Genre/Tags
-        if 'tags' in track_data:
-            tags['genre'] = track_data['tags']
-
-        # Cover image URL
-        if 'imageUrl' in track_data:
-            tags['cover_url'] = track_data['imageUrl']
-
-        # Duration (for info)
-        if 'duration' in track_data:
-            tags['duration'] = track_data['duration']
+    for tag, keys in fields.items():
+        value = next((track_data[key] for key in keys if track_data.get(key)), None)
+        if value:
+            tags[tag] = value
 
     return tags
