@@ -2,11 +2,12 @@
 ID3 tag management for MP3 files
 """
 
-import requests
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Any
+
+import requests
 from mutagen.easyid3 import EasyID3
-from mutagen.id3 import ID3, APIC, ID3NoHeaderError
+from mutagen.id3 import APIC, ID3, ID3NoHeaderError
 from mutagen.mp3 import MP3
 
 
@@ -17,14 +18,14 @@ class TaggingError(Exception):
 
 def set_id3_tags(
     mp3_file: str,
-    title: Optional[str] = None,
+    title: str | None = None,
     artist: str = "Suno AI",
-    album: Optional[str] = None,
-    genre: Optional[str] = None,
-    year: Optional[str] = None,
-    track_number: Optional[int] = None,
-    cover_url: Optional[str] = None,
-    cover_file: Optional[str] = None,
+    album: str | None = None,
+    genre: str | None = None,
+    year: str | None = None,
+    track_number: int | None = None,
+    cover_url: str | None = None,
+    cover_file: str | None = None,
 ) -> None:
     """
     Set ID3v2 tags for an MP3 file
@@ -126,10 +127,10 @@ def set_id3_tags(
                 print(f"Warning: Could not embed cover art: {e}")
 
     except Exception as e:
-        raise TaggingError(f"Failed to set ID3 tags: {e}")
+        raise TaggingError(f"Failed to set ID3 tags: {e}") from e
 
 
-def extract_tags_from_metadata(metadata: Dict[str, Any], index: int = 0) -> Dict[str, Any]:
+def extract_tags_from_metadata(metadata: dict[str, Any], index: int = 0) -> dict[str, Any]:
     """
     Extract tag information from Suno API metadata
 

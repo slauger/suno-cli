@@ -5,7 +5,7 @@ Configuration file management for suno-cli
 import os
 import re
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any
 
 import yaml
 
@@ -36,7 +36,7 @@ class Config:
         "filename_format": "{track} - {artist} - {title} ({variant}).mp3",
     }
 
-    def __init__(self, config_path: Optional[str] = None):
+    def __init__(self, config_path: str | None = None):
         """
         Initialize config manager
 
@@ -52,16 +52,16 @@ class Config:
     def _load_config(self) -> None:
         """Load configuration from YAML file"""
         try:
-            with open(self.config_path, 'r', encoding='utf-8') as f:
+            with open(self.config_path, encoding='utf-8') as f:
                 raw_config = yaml.safe_load(f) or {}
 
             # Substitute environment variables
             self.config_data = self._substitute_env_vars(raw_config)
 
         except yaml.YAMLError as e:
-            raise ConfigError(f"Invalid YAML in config file: {e}")
+            raise ConfigError(f"Invalid YAML in config file: {e}") from e
         except Exception as e:
-            raise ConfigError(f"Failed to load config: {e}")
+            raise ConfigError(f"Failed to load config: {e}") from e
 
     def _substitute_env_vars(self, data: Any) -> Any:
         """
@@ -103,7 +103,7 @@ class Config:
         else:
             return default
 
-    def get_all(self) -> Dict[str, Any]:
+    def get_all(self) -> dict[str, Any]:
         """
         Get all config values merged with defaults
 
@@ -115,7 +115,7 @@ class Config:
         return merged
 
     @classmethod
-    def create_default_config(cls, path: Optional[Path] = None) -> None:
+    def create_default_config(cls, path: Path | None = None) -> None:
         """
         Create a default config file
 

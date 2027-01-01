@@ -7,10 +7,11 @@ import os
 import re
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 import click
 import requests
@@ -18,11 +19,18 @@ import yaml
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
-from .api import SunoClient, SunoAPIError
-from .api import DEFAULT_MODEL, DEPRECATED_MODELS, MODELS
-from .api import extract_audio_urls, is_stream_url, task_error
-from .tags import set_id3_tags, extract_tags_from_metadata, TaggingError
+from .api import (
+    DEFAULT_MODEL,
+    DEPRECATED_MODELS,
+    MODELS,
+    SunoAPIError,
+    SunoClient,
+    extract_audio_urls,
+    is_stream_url,
+    task_error,
+)
 from .config import Config, ConfigError
+from .tags import TaggingError, extract_tags_from_metadata, set_id3_tags
 
 console = Console()
 
@@ -36,7 +44,7 @@ TASK_NOT_FOUND = "Task {task_id} not found (the API keeps tasks and files for 14
 INVALID_FILENAME_CHARS = '<>:"/\\|?*'
 
 
-def warn_if_stream(audio_urls: List[str]) -> None:
+def warn_if_stream(audio_urls: list[str]) -> None:
     """Warn if only the live stream is available instead of the final file"""
     if any(is_stream_url(url) for url in audio_urls):
         console.print(
@@ -55,7 +63,7 @@ def warn_if_deprecated(model: str) -> None:
         )
 
 
-def sanitize(value: Optional[str]) -> str:
+def sanitize(value: str | None) -> str:
     """Replace characters that are not allowed in filenames"""
     if value is None:
         return "Unknown"
@@ -67,9 +75,9 @@ def sanitize(value: Optional[str]) -> str:
 
 def _fill_placeholders(
     format_string: str,
-    title: Optional[str],
-    artist: Optional[str],
-    track: Optional[int],
+    title: str | None,
+    artist: str | None,
+    track: int | None,
 ) -> str:
     """Replace {title}, {artist} and {track}. Track numbers get a leading zero."""
     track_str = "" if track is None else f"{track:02d}"
@@ -85,9 +93,9 @@ def _fill_placeholders(
 
 def format_filename_base(
     format_string: str,
-    title: Optional[str] = None,
-    artist: Optional[str] = None,
-    track: Optional[int] = None,
+    title: str | None = None,
+    artist: str | None = None,
+    track: int | None = None,
 ) -> str:
     """
     Format the filename without variant number and extension
@@ -104,9 +112,9 @@ def format_filename_base(
 
 def format_filename(
     format_string: str,
-    title: Optional[str] = None,
-    artist: Optional[str] = None,
-    track: Optional[int] = None,
+    title: str | None = None,
+    artist: str | None = None,
+    track: int | None = None,
     variant: int = 1,
 ) -> str:
     """
@@ -145,9 +153,9 @@ def find_next_variant(output_path: Path, base_filename: str) -> int:
 def next_output_file(
     output_path: Path,
     filename_format: str,
-    title: Optional[str],
-    artist: Optional[str],
-    track: Optional[int],
+    title: str | None,
+    artist: str | None,
+    track: int | None,
 ) -> Path:
     """Build the path for a new audio file without overwriting existing variants"""
     base_filename = format_filename_base(filename_format, title=title, artist=artist, track=track)
@@ -183,7 +191,7 @@ def load_content(source: str, content_type: str = "content") -> str:
     # Check if it's a file (skip if it contains newlines or is too long for a path)
     if '\n' not in source and len(source) < 256 and Path(source).exists():
         try:
-            with open(source, 'r', encoding='utf-8') as f:
+            with open(source, encoding='utf-8') as f:
                 content = f.read().strip()
                 console.print(f"[dim]Loaded {content_type} from file: {source}[/dim]")
                 return content
@@ -196,7 +204,7 @@ def load_content(source: str, content_type: str = "content") -> str:
     return source
 
 
-def require_api_key(config: Config, api_key: Optional[str]) -> str:
+def require_api_key(config: Config, api_key: str | None) -> str:
     """Resolve the API key (CLI/env > config file) or exit with an error"""
     api_key = api_key or config.get('api_key') or os.getenv('SUNO_API_KEY')
     if not api_key:
@@ -206,7 +214,7 @@ def require_api_key(config: Config, api_key: Optional[str]) -> str:
     return api_key
 
 
-def require_output_dir(config: Config, output: Optional[str]) -> Path:
+def require_output_dir(config: Config, output: str | None) -> Path:
     """Resolve the output directory (CLI > config file), create it or exit with an error"""
     output = output or config.get('default_output_dir')
     if not output:
@@ -218,7 +226,7 @@ def require_output_dir(config: Config, output: Optional[str]) -> Path:
     return output_path
 
 
-def fetch_generated_cover(client: SunoClient, task_id: str, output_path: Path) -> Optional[str]:
+def fetch_generated_cover(client: SunoClient, task_id: str, output_path: Path) -> str | None:
     """
     Generate cover art for a music task and download all variants
 
@@ -239,18 +247,18 @@ def fetch_generated_cover(client: SunoClient, task_id: str, output_path: Path) -
 
 def save_variants(
     client: SunoClient,
-    audio_urls: List[str],
-    metadata: Dict[str, Any],
+    audio_urls: list[str],
+    metadata: dict[str, Any],
     output_path: Path,
     filename_format: str,
-    artist: Optional[str],
-    title: Optional[str] = None,
-    album: Optional[str] = None,
-    track: Optional[int] = None,
-    cover: Optional[str] = None,
+    artist: str | None,
+    title: str | None = None,
+    album: str | None = None,
+    track: int | None = None,
+    cover: str | None = None,
     tags: bool = True,
-    notify: Optional[Callable[[str], None]] = None,
-) -> List[Path]:
+    notify: Callable[[str], None] | None = None,
+) -> list[Path]:
     """
     Download all variants of a task and set their ID3 tags
 
@@ -302,7 +310,7 @@ def save_variants(
     return files
 
 
-def save_metadata(output_path: Path, task_id: str, metadata: Dict[str, Any]) -> Path:
+def save_metadata(output_path: Path, task_id: str, metadata: dict[str, Any]) -> Path:
     """Store the raw task data next to the audio files"""
     metadata_file = output_path / f"metadata-{task_id}.json"
     with open(metadata_file, 'w', encoding='utf-8') as f:
@@ -365,31 +373,31 @@ def cli(ctx, config):
 def generate(
     ctx,
     prompt: str,
-    title: Optional[str],
-    style: Optional[str],
-    output: Optional[str],
-    model: Optional[str],
+    title: str | None,
+    style: str | None,
+    output: str | None,
+    model: str | None,
     instrumental: bool,
-    gender: Optional[str],
-    callback_url: Optional[str],
-    duration: Optional[int],
-    negative_tags: Optional[str],
-    style_weight: Optional[float],
-    weirdness: Optional[float],
-    audio_weight: Optional[float],
-    variety: Optional[int],
-    persona_id: Optional[str],
+    gender: str | None,
+    callback_url: str | None,
+    duration: int | None,
+    negative_tags: str | None,
+    style_weight: float | None,
+    weirdness: float | None,
+    audio_weight: float | None,
+    variety: int | None,
+    persona_id: str | None,
     max_mode: bool,
-    cover: Optional[str],
+    cover: str | None,
     generate_cover: bool,
-    artist: Optional[str],
-    album: Optional[str],
-    track: Optional[int],
+    artist: str | None,
+    album: str | None,
+    track: int | None,
     no_tags: bool,
-    filename_format: Optional[str],
-    api_key: Optional[str],
-    poll_interval: Optional[int],
-    max_wait: Optional[int],
+    filename_format: str | None,
+    api_key: str | None,
+    poll_interval: int | None,
+    max_wait: int | None,
 ):
     """
     Generate music with Suno AI
@@ -546,7 +554,7 @@ def generate(
 @click.option('--filename-format', help=FILENAME_FORMAT_HELP)
 @click.option('--api-key', envvar='SUNO_API_KEY', help='Suno API key')
 @click.pass_context
-def download(ctx, task_id: str, output: Optional[str], filename_format: Optional[str], api_key: Optional[str]):
+def download(ctx, task_id: str, output: str | None, filename_format: str | None, api_key: str | None):
     """
     Download a previously generated song by task ID
 
@@ -622,25 +630,25 @@ class SongJob:
     model: str
     gender: str
     instrumental: bool
-    duration: Optional[int]
-    cover: Optional[str]
+    duration: int | None
+    cover: str | None
     generate_cover: bool
     artist: str
-    album: Optional[str]
+    album: str | None
     track: int
-    negative_tags: Optional[str] = None
-    style_weight: Optional[float] = None
-    weirdness: Optional[float] = None
-    audio_weight: Optional[float] = None
-    variety: Optional[int] = None
-    persona_id: Optional[str] = None
+    negative_tags: str | None = None
+    style_weight: float | None = None
+    weirdness: float | None = None
+    audio_weight: float | None = None
+    variety: int | None = None
+    persona_id: str | None = None
     max_mode: bool = False
 
 
 def build_song_job(
     idx: int,
-    song_def: Dict[str, Any],
-    yaml_defaults: Dict[str, Any],
+    song_def: dict[str, Any],
+    yaml_defaults: dict[str, Any],
     config: Config,
     output_base: str,
     use_subdirectories: bool,
@@ -806,7 +814,7 @@ def ask_continue(question: str) -> str:
 @click.option('--filename-format', help=FILENAME_FORMAT_HELP)
 @click.option('--api-key', envvar='SUNO_API_KEY', help='Suno API key (or set SUNO_API_KEY env var)')
 @click.pass_context
-def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, interactive: bool, delay: int, filename_format: Optional[str], api_key: Optional[str]):
+def batch(ctx, batch_file: str, output_base: str | None, parallel: bool, interactive: bool, delay: int, filename_format: str | None, api_key: str | None):
     """
     Generate multiple songs from a YAML batch file
 
@@ -1048,7 +1056,7 @@ def batch(ctx, batch_file: str, output_base: Optional[str], parallel: bool, inte
 
 @cli.command()
 @click.option('--path', type=click.Path(), help='Path to create config file (default: ~/.suno-cli/config.yaml)')
-def init_config(path: Optional[str]):
+def init_config(path: str | None):
     """
     Create a default config file
 
@@ -1078,7 +1086,7 @@ def init_config(path: Optional[str]):
 @click.argument('task_id')
 @click.option('--api-key', envvar='SUNO_API_KEY', help='Suno API key')
 @click.pass_context
-def status(ctx, task_id: str, api_key: Optional[str]):
+def status(ctx, task_id: str, api_key: str | None):
     """
     Check status of a generation task
 
@@ -1122,7 +1130,7 @@ def status(ctx, task_id: str, api_key: Optional[str]):
 @cli.command()
 @click.option('--api-key', envvar='SUNO_API_KEY', help='Suno API key')
 @click.pass_context
-def credits(ctx, api_key: Optional[str]):
+def credits(ctx, api_key: str | None):
     """
     Show the remaining API credits
 

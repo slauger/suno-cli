@@ -4,7 +4,7 @@ Suno API Client for sunoapi.org
 
 import os
 import time
-from typing import Dict, List, Optional, Tuple
+
 import requests
 
 
@@ -60,7 +60,7 @@ VARIETY_RANGE = (0, 4)
 VOCAL_GENDERS = {'male': 'm', 'm': 'm', 'female': 'f', 'f': 'f'}
 
 
-def extract_audio_urls(suno_data: List[Dict]) -> Tuple[List[str], bool]:
+def extract_audio_urls(suno_data: list[dict]) -> tuple[list[str], bool]:
     """
     Pick one audio URL per variant, preferring the final file over the stream
 
@@ -85,7 +85,7 @@ def extract_audio_urls(suno_data: List[Dict]) -> Tuple[List[str], bool]:
     return audio_urls, is_final and bool(audio_urls)
 
 
-def task_error(data: Dict) -> Optional[str]:
+def task_error(data: dict) -> str | None:
     """
     Return the error message of a failed task, or None if it has not failed
 
@@ -113,7 +113,7 @@ class SunoClient:
     COVER_SUCCESS = '1'
     COVER_FAILED = '3'
 
-    def __init__(self, api_key: str, callback_url: Optional[str] = None):
+    def __init__(self, api_key: str, callback_url: str | None = None):
         """
         Initialize Suno API client
 
@@ -130,8 +130,8 @@ class SunoClient:
         })
 
     def _request(
-        self, method: str, url: str, action: str, allow_codes: Tuple[int, ...] = (), **kwargs
-    ) -> Dict:
+        self, method: str, url: str, action: str, allow_codes: tuple[int, ...] = (), **kwargs
+    ) -> dict:
         """
         Send an API request and return the decoded response
 
@@ -146,7 +146,7 @@ class SunoClient:
             response.raise_for_status()
             result = response.json()
         except (requests.exceptions.RequestException, ValueError) as e:
-            raise SunoAPIError(f"Failed to {action}: {e}")
+            raise SunoAPIError(f"Failed to {action}: {e}") from e
 
         code = result.get('code')
         if code is not None and code != 200 and code not in allow_codes:
@@ -157,19 +157,19 @@ class SunoClient:
     def generate_song(
         self,
         lyrics: str,
-        title: Optional[str] = None,
-        style: Optional[str] = None,
+        title: str | None = None,
+        style: str | None = None,
         model: str = DEFAULT_MODEL,
-        vocal_gender: Optional[str] = None,
+        vocal_gender: str | None = None,
         instrumental: bool = False,
-        duration: Optional[int] = None,
+        duration: int | None = None,
         custom_mode: bool = True,
-        negative_tags: Optional[str] = None,
-        style_weight: Optional[float] = None,
-        weirdness: Optional[float] = None,
-        audio_weight: Optional[float] = None,
-        variety: Optional[int] = None,
-        persona_id: Optional[str] = None,
+        negative_tags: str | None = None,
+        style_weight: float | None = None,
+        weirdness: float | None = None,
+        audio_weight: float | None = None,
+        variety: int | None = None,
+        persona_id: str | None = None,
         max_mode: bool = False,
     ) -> str:
         """
@@ -309,7 +309,7 @@ class SunoClient:
         return self._task_id(result)
 
     @staticmethod
-    def _task_id(result: Dict) -> str:
+    def _task_id(result: dict) -> str:
         """Read the task ID from a response that started a task"""
         task_id = result.get('taskId') or (result.get('data') or {}).get('taskId')
         if not task_id:
@@ -329,7 +329,7 @@ class SunoClient:
             raise SunoAPIError(f"No credits in response: {result}")
         return credits
 
-    def get_status(self, task_id: str) -> Dict:
+    def get_status(self, task_id: str) -> dict:
         """
         Get generation status for a task
 
@@ -354,7 +354,7 @@ class SunoClient:
         task_id: str,
         poll_interval: int = 10,
         max_wait: int = 600
-    ) -> Tuple[List[str], Dict]:
+    ) -> tuple[list[str], dict]:
         """
         Wait for song generation to complete
 
@@ -439,7 +439,7 @@ class SunoClient:
             os.replace(part_path, output_path)
 
         except requests.exceptions.RequestException as e:
-            raise SunoAPIError(f"Failed to download {url}: {e}")
+            raise SunoAPIError(f"Failed to download {url}: {e}") from e
         finally:
             if os.path.exists(part_path):
                 os.remove(part_path)
@@ -475,13 +475,13 @@ class SunoClient:
         )
         try:
             return self._task_id(result)
-        except SunoAPIError:
+        except SunoAPIError as e:
             raise SunoAPIError(
                 f"Failed to generate cover: {result.get('msg') or 'API error'} "
                 f"(code {result.get('code')})"
-            )
+            ) from e
 
-    def get_cover_status(self, cover_task_id: str) -> Dict:
+    def get_cover_status(self, cover_task_id: str) -> dict:
         """
         Get generation status for a cover task
 
@@ -507,7 +507,7 @@ class SunoClient:
         cover_task_id: str,
         poll_interval: int = 10,
         max_wait: int = 300
-    ) -> Tuple[List[str], Dict]:
+    ) -> tuple[list[str], dict]:
         """
         Wait for a cover task and return the generated image URLs
 
