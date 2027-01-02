@@ -4,6 +4,7 @@
 
 [![CI](https://github.com/slauger/suno-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/slauger/suno-cli/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![Release](https://img.shields.io/github/v/release/slauger/suno-cli)](https://github.com/slauger/suno-cli/releases)
 [![License](https://img.shields.io/github/license/slauger/suno-cli.svg)](LICENSE)
 
 `suno-cli` turns song generation into something you can script. Write your lyrics
@@ -274,9 +275,16 @@ ruff check .
 pytest
 ```
 
-The tests run without network access and do not need an API key. Changes are
-listed in the [changelog](CHANGELOG.md). Bug reports and pull requests are
-welcome on the [issue tracker](https://github.com/slauger/suno-cli/issues).
+The tests run without network access and do not need an API key.
+
+Releases are automated: commits follow
+[Conventional Commits](https://www.conventionalcommits.org/), and every push to
+`main` that contains a `fix:` or `feat:` commit is tagged and published by CI.
+The changes of each version are listed in the
+[releases](https://github.com/slauger/suno-cli/releases).
+
+Bug reports and pull requests are welcome on the
+[issue tracker](https://github.com/slauger/suno-cli/issues).
 
 ## Disclaimer
 

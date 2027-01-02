@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
 name = "suno-cli"
-version = "0.2.0"
+dynamic = ["version"]
 description = "CLI tool for generating songs with Suno AI via sunoapi.org"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -49,6 +49,13 @@ Homepage = "https://github.com/slauger/suno-cli"
 Repository = "https://github.com/slauger/suno-cli"
 Issues = "https://github.com/slauger/suno-cli/issues"
 
+# The version comes from the latest git tag, releases only create a tag
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+fallback_version = "0.0.0"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/suno_cli"]
 
@@ -66,3 +73,11 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Releases are created by CI from the commits on main:
+# fix -> patch, feat -> minor, a BREAKING CHANGE footer -> minor while on 0.x
+[tool.semantic_release]
+tag_format = "v{version}"
+commit_parser = "conventional"
+allow_zero_version = true
+major_on_zero = false
