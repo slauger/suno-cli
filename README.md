@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/slauger/suno-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/slauger/suno-cli/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Release](https://img.shields.io/github/v/release/slauger/suno-cli)](https://github.com/slauger/suno-cli/releases)
+[![PyPI](https://img.shields.io/pypi/v/sunoapi-cli)](https://pypi.org/project/sunoapi-cli/)
 [![License](https://img.shields.io/github/license/slauger/suno-cli.svg)](LICENSE)
 
 `suno-cli` turns song generation into something you can script. Write your lyrics
@@ -63,10 +63,19 @@ Requires Python 3.11 or newer.
 **With pipx** (recommended, installs the `suno` command in its own environment):
 
 ```bash
-pipx install git+https://github.com/slauger/suno-cli.git
+pipx install sunoapi-cli
 ```
 
-**From a clone:**
+**With pip**, inside a virtual environment:
+
+```bash
+pip install sunoapi-cli
+```
+
+The package is called `sunoapi-cli` on PyPI. The `suno-cli` package there is a
+different project.
+
+**From a clone**, for development or the latest unreleased changes:
 
 ```bash
 git clone https://github.com/slauger/suno-cli.git
