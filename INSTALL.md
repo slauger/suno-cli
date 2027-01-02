@@ -3,10 +3,27 @@
 ## Requirements
 
 - Python 3.11+
-- pip
-- git
+- pip or pipx
 
 ## Install
+
+The package is published on PyPI as `sunoapi-cli` and installs the `suno` command:
+
+```bash
+pipx install sunoapi-cli
+```
+
+Or with pip inside a virtual environment:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install sunoapi-cli
+```
+
+To update: `pipx upgrade sunoapi-cli` or `pip install --upgrade sunoapi-cli`.
+
+## Install from Source
 
 ```bash
 # Clone repository
@@ -84,7 +101,7 @@ pip install -e .
 source .venv/bin/activate
 
 # Reinstall
-pip uninstall suno-cli
+pip uninstall sunoapi-cli
 pip install -e .
 ```
 

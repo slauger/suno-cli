@@ -5,6 +5,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
+from suno_cli import __version__
 from suno_cli import cli as cli_module
 from suno_cli.api import SunoAPIError
 from suno_cli.cli import (
@@ -311,3 +312,10 @@ def test_batch_missing_file(fake_client, tmp_path):
     result = run("batch", tmp_path / "missing.yaml", "-o", tmp_path / "out")
     assert result.exit_code == 2
     assert "does not exist" in result.output
+
+
+def test_version():
+    result = run("--version")
+    assert result.exit_code == 0
+    assert result.output.startswith("suno, version ")
+    assert __version__ in result.output

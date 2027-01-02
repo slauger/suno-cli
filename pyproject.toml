@@ -3,7 +3,8 @@ requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
-name = "suno-cli"
+# The name suno-cli belongs to another project on PyPI
+name = "sunoapi-cli"
 dynamic = ["version"]
 description = "CLI tool for generating songs with Suno AI via sunoapi.org"
 readme = "README.md"

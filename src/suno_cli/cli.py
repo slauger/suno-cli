@@ -19,6 +19,7 @@ import yaml
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
+from . import __version__
 from .api import (
     DEFAULT_MODEL,
     DEPRECATED_MODELS,
@@ -320,7 +321,7 @@ def save_metadata(output_path: Path, task_id: str, metadata: dict[str, Any]) -> 
 
 
 @click.group(context_settings=dict(help_option_names=['-h', '--help']))
-@click.version_option()
+@click.version_option(__version__, prog_name="suno")
 @click.option('--config', type=click.Path(), help='Path to config file (default: ~/.suno-cli/config.yaml)')
 @click.pass_context
 def cli(ctx, config):
